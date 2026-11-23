@@ -2,6 +2,7 @@
 
 - **Last updated:** 2026-11-22
 - **Current phase:** Phase 0 — complete, awaiting **HITL Gate 0** approval
+- **Repository baseline:** `5642472` `chore: bootstrap Phase 0 (IR schemas, validator, emulator harness)`
 - **Next action:** on approval, start Phase 1 (MVP IR authoring: the full resource
   set, the nine MVP operations, expanded quirks and scenarios) and then stop at
   HITL Gate 1 before writing production C#/PowerShell.
@@ -70,6 +71,20 @@ pwsh ./build/Test-Emulator.ps1
 Note: the emulator answers `/redfish/v1` with a 308 redirect to `/redfish/v1/`
 (upstream Flask routing). `healthcheck.py` targets the canonical trailing-slash
 form so the container healthcheck sees a direct 200.
+
+### Dockerfile mechanism (verified without Docker)
+
+The Dockerfile's pinned-commit step was replayed natively in a scratch repository:
+
+```text
+git init; git remote add origin https://github.com/dmtf/Redfish-Interface-Emulator.git
+git fetch --depth 1 origin 5f51d8ac48e46665a2a85242434f125aa7b25172  -> exit 0
+git checkout FETCH_HEAD                                             -> exit 0
+HEAD = 5f51d8ac48e46665a2a85242434f125aa7b25172, emulator.py present
+```
+
+`docker compose config` and the image build remain unverified until Docker is
+available (BLK-001); CI covers them.
 
 ## Decisions taken without a human (flagged for Gate 0)
 

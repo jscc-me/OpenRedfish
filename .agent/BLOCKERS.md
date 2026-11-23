@@ -75,7 +75,16 @@ docker compose -f tests/emulator/docker-compose.yml down -v
 - **Resolution:** `--no-cache-dir` completes in seconds. Used in
   `build/Start-Emulator.ps1` and the emulator Dockerfile.
 
-### RES-003 — YamlDotNet object binder returns every plain scalar as a string
+### RES-003 — Deleting pip scratch directories hangs under OneDrive sync
+
+- **Symptom:** recursive `Remove-Item` on `pip-*` directories created in the repo
+  root intermittently blocked for minutes (OneDrive holding handles during sync).
+- **Resolution:** the directories are gitignored (`pip-*/`, `tmp*`); they are
+  scratch, not project content. Deletion is left to the operating system.
+- **Prevention:** every pip invocation uses `--no-cache-dir`, and the emulator's
+  venv installs into `.emulator/venv` (gitignored) rather than ad-hoc temp dirs.
+
+### RES-004 — YamlDotNet object binder returns every plain scalar as a string
 
 - **Symptom:** `preserve_oem: true` and `max_retries: 4` arrived as strings and the
   entire IR failed schema validation (385 errors).
