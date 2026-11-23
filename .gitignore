@@ -1,0 +1,47 @@
+# ---- .NET ----
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+*.nupkg
+*.snupkg
+
+# ---- coverage ----
+coverage*.xml
+coverage*.json
+coverage*.cobertura.xml
+*.trx
+
+# ---- emulator runtime (native fallback path) ----
+.emulator/
+
+# ---- python ----
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ---- node (future WAC / Angular) ----
+node_modules/
+dist/
+.angular/
+
+# ---- pip scratch (created when the user cache/temp dir is unwritable) ----
+pip-*/
+tmp[0-9a-z_]*
+
+# ---- logs / scratch ----
+*.log
+.tmp/
+tmp/
+scratch/
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini

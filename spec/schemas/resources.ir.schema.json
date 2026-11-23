@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-redfish.dev/schemas/resources.ir.schema.json",
+  "title": "OpenRedfish resources IR",
+  "description": "Canonical domain models. Every resource is authored here before any C#, PowerShell or TypeScript type exists. OEM payloads must be preserved, therefore preserve_oem is fixed to true.",
+  "type": "object",
+  "required": [
+    "ir_version",
+    "kind",
+    "resources"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ir_version": {
+      "$ref": "common.schema.json#/$defs/semver"
+    },
+    "kind": {
+      "const": "resources"
+    },
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/resource"
+      }
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "name",
+        "odata_type",
+        "preserve_oem",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Canonical resource name; becomes the generated C# type and PowerShell type name.",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "odata_type": {
+          "$ref": "common.schema.json#/$defs/odataType"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "uri_template": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uriTemplate"
+            }
+          ],
+          "description": "URI of a single instance. Omit for resources reachable only through a parent."
+        },
+        "collection_uri_template": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uriTemplate"
+            }
+          ],
+          "description": "URI of the collection that contains this resource, when one exists."
+        },
+        "is_singleton": {
+          "type": "boolean",
+          "default": false
+        },
+        "preserve_oem": {
+          "const": true
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "lazy_links": {
+          "type": "array",
+          "description": "Child @odata.id properties that are resolved on demand rather than eagerly.",
+          "items": {
+            "$ref": "#/$defs/lazyLink"
+          }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "name",
+        "json_path",
+        "type",
+        "read_only"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Canonical property name generated on the DTO.",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "json_path": {
+          "$ref": "common.schema.json#/$defs/jsonPath"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "boolean",
+            "integer",
+            "number",
+            "object",
+            "array",
+            "reference"
+          ]
+        },
+        "read_only": {
+          "type": "boolean",
+          "description": "True when a PATCH/POST must never emit this property."
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "nullable": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "date-time",
+            "uri",
+            "uuid",
+            "int64",
+            "duration"
+          ],
+          "description": "Optional wire format hint used by generated converters."
+        },
+        "items_type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "boolean",
+            "integer",
+            "number",
+            "object",
+            "reference"
+          ],
+          "description": "Element type for type: array."
+        },
+        "resource": {
+          "type": "string",
+          "description": "Target resource name for type: reference (or items_type: reference).",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": [
+              "string",
+              "boolean",
+              "integer",
+              "number"
+            ]
+          }
+        },
+        "deprecated": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "array"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "items_type"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "reference"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "resource"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "items_type": {
+                "const": "reference"
+              }
+            },
+            "required": [
+              "items_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "resource"
+            ]
+          }
+        }
+      ]
+    },
+    "lazyLink": {
+      "type": "object",
+      "required": [
+        "name",
+        "json_path",
+        "target",
+        "is_collection"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "json_path": {
+          "$ref": "common.schema.json#/$defs/jsonPath"
+        },
+        "target": {
+          "type": "string",
+          "description": "Resource name this link resolves to.",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "is_collection": {
+          "type": "boolean"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+# Phase 0 bootstrap quirks.
+# Scope: the three divergences every bring-up encounters. Phase 1 and Phase 4 add
+# vendor-specific rules; the Core must never special-case a vendor in C#.
+ir_version: 0.1.0
+kind: quirks
+
+quirks:
+  - id: transient-503-retry
+    description: >-
+      Retries transient back-pressure responses with jittered exponential backoff.
+      The proxy and the emulator both inject 429 and 503 bursts to prove the rule.
+    vendor_match: "*"
+    trigger:
+      http_status_in: [429, 503]
+    action: retry_backoff
+    max_retries: 4
+    retry_on_methods: [GET, PATCH, DELETE]
+    backoff:
+      strategy: exponential
+      base_ms: 250
+      max_ms: 8000
+      jitter: true
+      respect_retry_after: true
+    notes: >-
+      POST is deliberately excluded: replaying a session or action POST can create a
+      duplicate object on BMCs that do not implement request idempotency.
+
+  - id: stale-etag-precondition-refresh
+    description: >-
+      A stale If-Match value returns 412. The middleware re-reads the resource to
+      obtain the current ETag and replays the request exactly once.
+    vendor_match: "*"
+    trigger:
+      http_status: 412
+    action: retry_backoff
+    max_retries: 1
+    retry_on_methods: [PATCH, PUT]
+    backoff:
+      strategy: fixed
+      base_ms: 100
+      max_ms: 100
+      jitter: false
+      respect_retry_after: false
+
+  - id: numeric-string-coercion
+    description: >-
+      Several BMCs serialize 64-bit counters as JSON strings. CapacityBytes is
+      coerced from string to integer before DTO binding so callers always receive a
+      numeric value.
+    vendor_match: ["Dell", "HPE", "Lenovo", "Supermicro"]
+    trigger:
+      json_path: CapacityBytes
+    action: coerce_type
+    max_retries: 0
+    coerce:
+      json_path: CapacityBytes
+      from_type: string
+      to_type: integer

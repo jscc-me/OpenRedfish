@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-redfish.dev/schemas/common.schema.json",
+  "title": "OpenRedfish IR common definitions",
+  "description": "Shared definitions referenced by every OpenRedfish IR schema. These definitions encode the naming and identifier conventions that make the IR portable to C#, PowerShell, Go, Python, Rust and TypeScript generators.",
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "description": "Semantic version of the IR document (MAJOR.MINOR.PATCH).",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "examples": [
+        "0.1.0"
+      ]
+    },
+    "identifier": {
+      "type": "string",
+      "description": "PascalCase or snake_case identifier safe for C#, PowerShell and TypeScript code generation.",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "minLength": 1,
+      "maxLength": 64,
+      "examples": [
+        "ComputerSystem",
+        "CapacityBytes"
+      ]
+    },
+    "kebabId": {
+      "type": "string",
+      "description": "Stable lower-kebab-case identifier used as the primary key of every IR entity and by generators for file and symbol names.",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 64,
+      "examples": [
+        "connect-session",
+        "transient-503-backoff"
+      ]
+    },
+    "odataType": {
+      "type": "string",
+      "description": "DMTF @odata.type value, including the leading '#'. Version segments are preserved verbatim so generators can pin a schema revision.",
+      "pattern": "^#[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$",
+      "examples": [
+        "#ServiceRoot.v1_15_0.ServiceRoot",
+        "#StoragePool.v1_0_0.StoragePool"
+      ]
+    },
+    "jsonPath": {
+      "type": "string",
+      "description": "Dotted JSON property path relative to a resource document. An optional trailing [*] denotes an array element path. Segment characters follow JSON property names, including OEM keys.",
+      "pattern": "^[A-Za-z_@][A-Za-z0-9_@-]*(\\.[A-Za-z_@][A-Za-z0-9_@-]*)*(\\[\\*\\])?$",
+      "examples": [
+        "AssetTag",
+        "Oem.Dell.DellSystem.BIOS",
+        "Members[*]"
+      ]
+    },
+    "jsonQueryPath": {
+      "type": "string",
+      "description": "JSONPath-lite expression used by scenario assertions. Only $, dot-segments, numeric indexes and [*] wildcards are permitted so every language target can implement it identically.",
+      "pattern": "^\\$(\\.[A-Za-z_][A-Za-z0-9_]*|\\[[0-9]+\\]|\\[\\*\\])*$",
+      "examples": [
+        "$.RedfishVersion",
+        "$.Members[*].Id"
+      ]
+    },
+    "uriTemplate": {
+      "type": "string",
+      "description": "Absolute Redfish URI path with optional {placeholder} segments.",
+      "pattern": "^/[A-Za-z0-9._~/{}-]*$",
+      "examples": [
+        "/redfish/v1",
+        "/redfish/v1/Systems/{SystemId}"
+      ]
+    },
+    "description": {
+      "type": "string",
+      "description": "Human-readable explanation shown in generated documentation and cmdlet help.",
+      "minLength": 10,
+      "maxLength": 2000
+    },
+    "httpMethod": {
+      "type": "string",
+      "enum": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PATCH",
+        "PUT",
+        "DELETE"
+      ]
+    },
+    "stringArray": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "vendorMatch": {
+      "description": "Vendor selector. Use '*' for any vendor, or an explicit list of vendor substrings matched case-insensitively against the service root Vendor/Product fields and the Manager Manufacturer field.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._* -]+$",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._* -]+$",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      ],
+      "examples": [
+        "*",
+        [
+          "Dell",
+          "HPE",
+          "Lenovo"
+        ]
+      ]
+    }
+  }
+}

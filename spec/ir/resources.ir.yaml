@@ -1,0 +1,161 @@
+# Phase 0 bootstrap resources.
+# Scope: only the resources required to prove the schema and to anchor the Core
+# session/task lifecycle. Phase 1 extends this document to the full MVP set
+# (ComputerSystem, Chassis, Manager, Storage, Volume) behind HITL Gate 1.
+ir_version: 0.1.0
+kind: resources
+
+resources:
+  - name: ServiceRoot
+    odata_type: "#ServiceRoot.v1_15_0.ServiceRoot"
+    description: >-
+      Entry point of every Redfish service tree. The root advertises the protocol
+      version, service UUID and the collections a client may traverse.
+    uri_template: /redfish/v1
+    is_singleton: true
+    preserve_oem: true
+    fields:
+      - name: Id
+        json_path: Id
+        type: string
+        read_only: true
+        required: true
+        description: Identifier of the root service document.
+      - name: Name
+        json_path: Name
+        type: string
+        read_only: true
+        required: true
+        description: Human-readable name of the root service.
+      - name: RedfishVersion
+        json_path: RedfishVersion
+        type: string
+        read_only: true
+        required: true
+        description: Redfish protocol version implemented by the service, for example 1.15.0.
+      - name: UUID
+        json_path: UUID
+        type: string
+        read_only: true
+        format: uuid
+        description: Globally unique identifier of the Redfish service instance.
+      - name: Vendor
+        json_path: Vendor
+        type: string
+        read_only: true
+        description: Vendor of the Redfish service implementation.
+      - name: Product
+        json_path: Product
+        type: string
+        read_only: true
+        description: Product name reported by the vendor.
+    lazy_links: []
+
+  - name: Session
+    odata_type: "#Session.v1_7_0.Session"
+    description: >-
+      An authenticated Redfish session. Sessions are created by POST to the session
+      collection and must always be deleted on teardown; a leaked session is a
+      defect, not a warning.
+    uri_template: /redfish/v1/SessionService/Sessions/{SessionId}
+    collection_uri_template: /redfish/v1/SessionService/Sessions
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - name: Id
+        json_path: Id
+        type: string
+        read_only: true
+        required: true
+        description: Server-assigned session identifier.
+      - name: Name
+        json_path: Name
+        type: string
+        read_only: true
+        description: Human-readable session name, usually the account name.
+      - name: UserName
+        json_path: UserName
+        type: string
+        read_only: true
+        required: true
+        description: Account name authenticated by this session.
+      - name: Password
+        json_path: Password
+        type: string
+        read_only: false
+        nullable: true
+        description: >-
+          Write-only credential used during session creation. Never emitted on GET
+          and never logged; redacted by the serializer.
+      - name: SessionTimeout
+        json_path: Oem.SessionTimeoutSeconds
+        type: integer
+        read_only: true
+        description: Vendor-reported idle timeout in seconds, when the BMC exposes one.
+    lazy_links: []
+
+  - name: Task
+    odata_type: "#Task.v1_7_0.Task"
+    description: >-
+      Long-running operation status. A 202 Accepted response points at a task
+      monitor that eventually resolves to this resource.
+    uri_template: /redfish/v1/TaskService/Tasks/{TaskId}
+    collection_uri_template: /redfish/v1/TaskService/Tasks
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - name: Id
+        json_path: Id
+        type: string
+        read_only: true
+        required: true
+        description: Server-assigned task identifier.
+      - name: Name
+        json_path: Name
+        type: string
+        read_only: true
+        description: Human-readable task name.
+      - name: TaskState
+        json_path: TaskState
+        type: string
+        read_only: true
+        required: true
+        description: Current lifecycle state of the task.
+        enum: [New, Starting, Running, Suspended, Interrupted, Pending, Stopping, Completed, Killed, Exception, Service]
+      - name: TaskStatus
+        json_path: TaskStatus
+        type: string
+        read_only: true
+        description: Health of the task, independent of its lifecycle state.
+        enum: [OK, Warning, Critical]
+      - name: PercentComplete
+        json_path: PercentComplete
+        type: integer
+        read_only: true
+        format: int64
+        description: Completion percentage in the range 0 through 100.
+      - name: StartTime
+        json_path: StartTime
+        type: string
+        read_only: true
+        format: date-time
+        description: Time the task started, in ISO 8601 format.
+      - name: EndTime
+        json_path: EndTime
+        type: string
+        read_only: true
+        format: date-time
+        description: Time the task finished, in ISO 8601 format.
+      - name: TaskMonitor
+        json_path: TaskMonitor
+        type: string
+        read_only: true
+        format: uri
+        description: URI that a client polls to observe the running task.
+      - name: Messages
+        json_path: Messages
+        type: array
+        items_type: object
+        read_only: true
+        description: Diagnostic messages attached to the task.
+    lazy_links: []

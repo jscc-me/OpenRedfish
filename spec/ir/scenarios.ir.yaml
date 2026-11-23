@@ -1,0 +1,79 @@
+# Phase 0 bootstrap scenarios.
+# Scope: one illustrative contract per verification tier. The runner implementations
+# arrive with the Core (Tier 1), the emulator harness (Tier 2) and the chaos proxy
+# (Tier 3). Phase 1 expands the behavioural catalogue behind HITL Gate 1.
+ir_version: 0.1.0
+kind: scenarios
+
+scenarios:
+  - id: service-root-oem-preserved
+    title: OEM properties survive deserialization unchanged
+    description: >-
+      A sanitized ServiceRoot capture contains a vendor Oem block. Binding it to a
+      DTO must not drop unknown properties.
+    tier: 1
+    tags: [tier1, oem, contract]
+    given:
+      - kind: fixture
+        path: tests/fixtures/service-root.json
+        description: Sanitized ServiceRoot response captured from a lab BMC.
+    when:
+      - kind: http_request
+        method: GET
+        uri: /redfish/v1
+        description: Replay the captured payload through the DTO mapper.
+    then:
+      - kind: json_path
+        path: $.RedfishVersion
+        equals: "1.15.0"
+      - kind: json_path
+        path: $.Oem.Contoso.FirmwareMode
+        equals: "Lab"
+        description: Vendor extensions must be reachable through .Oem.
+
+  - id: session-login-logout-no-leak
+    title: Session login and teardown leave no orphaned session
+    tier: 2
+    tags: [tier2, session, no-leak]
+    given:
+      - kind: emulator
+        mockup: Redfish
+        description: DMTF Redfish Interface Emulator with the default mockup.
+    when:
+      - kind: operation
+        operation_id: connect-session
+        params:
+          ComputerName: 127.0.0.1:5000
+          SkipCertificateCheck: true
+      - kind: operation
+        operation_id: disconnect-session
+        description: Dispose of the session created above.
+    then:
+      - kind: no_leaked_sessions
+      - kind: session_count
+        expected: 0
+
+  - id: stale-etag-retries-once
+    title: A stale ETag is refreshed and replayed exactly once
+    tier: 3
+    tags: [tier3, chaos, etag]
+    given:
+      - kind: emulator
+        mockup: Redfish
+      - kind: quirk_profile
+        profile: chaos-stale-etag
+        description: Chaos proxy answers the first PATCH with 412 Precondition Failed.
+    when:
+      - kind: http_request
+        method: PATCH
+        uri: /redfish/v1/Systems/1
+        headers:
+          If-Match: 'W/"stale-etag"'
+          Content-Type: application/json
+        body:
+          AssetTag: openredfish-chaos
+    then:
+      - kind: http_status
+        expected: 200
+      - kind: elapsed_ms
+        max_ms: 15000

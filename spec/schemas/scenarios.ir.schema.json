@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-redfish.dev/schemas/scenarios.ir.schema.json",
+  "title": "OpenRedfish scenarios IR",
+  "description": "Language-agnostic BDD contracts. The same document drives xUnit fixtures, Pester suites and the live emulator, so behavioural expectations never live in only one language.",
+  "type": "object",
+  "required": [
+    "ir_version",
+    "kind",
+    "scenarios"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ir_version": {
+      "$ref": "common.schema.json#/$defs/semver"
+    },
+    "kind": {
+      "const": "scenarios"
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "$defs": {
+    "scenario": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "tier",
+        "given",
+        "when",
+        "then"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/kebabId"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "tier": {
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "description": "1 = offline fixtures, 2 = emulator over HTTP, 3 = chaos proxy in front of the emulator."
+        },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/kebabId"
+          }
+        },
+        "given": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/givenStep"
+          }
+        },
+        "when": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/whenStep"
+          }
+        },
+        "then": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/thenStep"
+          }
+        }
+      }
+    },
+    "givenStep": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "fixture",
+            "emulator",
+            "session",
+            "quirk_profile",
+            "resource_state"
+          ]
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "path": {
+          "type": "string",
+          "description": "Fixture path relative to the repository root."
+        },
+        "base_url": {
+          "type": "string",
+          "description": "Emulator base URL; the runner supplies a default when omitted."
+        },
+        "mockup": {
+          "type": "string",
+          "description": "Emulator mockup family, e.g. Redfish or Swordfish."
+        },
+        "profile": {
+          "type": "string",
+          "description": "Chaos profile id for Tier 3."
+        },
+        "operation_id": {
+          "$ref": "common.schema.json#/$defs/kebabId"
+        },
+        "params": {
+          "type": "object"
+        },
+        "resource": {
+          "type": "string"
+        },
+        "state": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "fixture"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "path"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "session"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "operation_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "quirk_profile"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "profile"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "resource_state"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "resource",
+              "state"
+            ]
+          }
+        }
+      ]
+    },
+    "whenStep": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "operation",
+            "http_request",
+            "parallel"
+          ]
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "operation_id": {
+          "$ref": "common.schema.json#/$defs/kebabId"
+        },
+        "params": {
+          "type": "object"
+        },
+        "method": {
+          "$ref": "common.schema.json#/$defs/httpMethod"
+        },
+        "uri": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uriTemplate"
+            }
+          ]
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": true,
+        "count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 64
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "operation"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "operation_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "http_request"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "method",
+              "uri"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "parallel"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "operation_id",
+              "count"
+            ]
+          }
+        }
+      ]
+    },
+    "thenStep": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "http_status",
+            "header",
+            "json_path",
+            "session_count",
+            "no_leaked_sessions",
+            "elapsed_ms",
+            "resource_state"
+          ]
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "expected": true,
+        "in": {
+          "type": "array",
+          "minItems": 1
+        },
+        "path": {
+          "$ref": "common.schema.json#/$defs/jsonQueryPath"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "equals": true,
+        "matches": {
+          "type": "string",
+          "description": "Regular expression anchored by the runner."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "max_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000
+        },
+        "resource": {
+          "type": "string"
+        },
+        "state": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "http_status"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "expected"
+                ]
+              },
+              {
+                "required": [
+                  "in"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "header"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "name"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "required": [
+                  "matches"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "json_path"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "path"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "exists"
+                ]
+              },
+              {
+                "required": [
+                  "equals"
+                ]
+              },
+              {
+                "required": [
+                  "matches"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "session_count"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "expected"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "elapsed_ms"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "max_ms"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "resource_state"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "resource",
+              "state"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

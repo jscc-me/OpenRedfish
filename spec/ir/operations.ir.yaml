@@ -1,0 +1,114 @@
+# Phase 0 bootstrap operations.
+# Scope: the three operations that establish and tear down the Core lifecycle.
+# Phase 1 adds the resource CRUD and power/boot operations behind HITL Gate 1.
+ir_version: 0.1.0
+kind: operations
+
+operations:
+  - id: connect-session
+    ps_cmdlet: Connect-Redfish
+    summary: Establish an authenticated Redfish session against a service.
+    description: >-
+      Creates a session with POST to the SessionService collection, captures the
+      X-Auth-Token header and the session Location, and registers the session for
+      deterministic disposal.
+    http_method: POST
+    uri_template: /redfish/v1/SessionService/Sessions
+    is_mutating: true
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: true
+    session_effect: creates
+    output_resource: Session
+    output_cardinality: single
+    related_quirks:
+      - transient-503-retry
+    input_params:
+      - name: ComputerName
+        type: string
+        required: true
+        position: 0
+        from_pipeline: true
+        aliases: [Host]
+        description: Host name or IP address of the Redfish service.
+      - name: Credential
+        type: pscredential
+        required: true
+        position: 1
+        description: Account used to create the session.
+      - name: SkipCertificateCheck
+        type: switch
+        required: false
+        description: >-
+          Skip TLS certificate validation for this session only. The setting is
+          scoped to the session HttpClientHandler and never applied globally.
+      - name: TimeoutSeconds
+        type: int
+        required: false
+        default: 30
+        description: Per-request timeout in seconds for the session.
+
+  - id: disconnect-session
+    ps_cmdlet: Disconnect-Redfish
+    summary: Delete a Redfish session and release its transport resources.
+    description: >-
+      Deletes the session resource and disposes the pooled HttpClient. Disposal is
+      idempotent so that -WhatIf, pipeline termination and exceptions cannot leave
+      an orphaned BMC session.
+    http_method: DELETE
+    uri_template: /redfish/v1/SessionService/Sessions/{SessionId}
+    is_mutating: true
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: true
+    session_effect: destroys
+    output_resource: null
+    output_cardinality: none
+    related_quirks:
+      - transient-503-retry
+    input_params:
+      - name: Session
+        type: pscustomobject
+        required: true
+        position: 0
+        from_pipeline: true
+        description: Session object returned by Connect-Redfish.
+
+  - id: wait-task
+    ps_cmdlet: Wait-RedfishTask
+    summary: Poll an asynchronous Redfish task until it reaches a terminal state.
+    description: >-
+      Follows the task monitor with bounded exponential polling, surfaces progress,
+      and resolves to the final Task resource. Used by every 202 Accepted operation.
+    http_method: GET
+    uri_template: /redfish/v1/TaskService/Tasks/{TaskId}
+    is_mutating: false
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: false
+    session_effect: none
+    output_resource: Task
+    output_cardinality: single
+    related_quirks:
+      - transient-503-retry
+    input_params:
+      - name: Task
+        type: pscustomobject
+        required: true
+        position: 0
+        from_pipeline: true
+        description: Task object or task monitor URI returned by a 202 Accepted response.
+      - name: TimeoutSeconds
+        type: int
+        required: false
+        default: 600
+        description: Maximum time to wait before the cmdlet returns a timeout error.
+      - name: IntervalSeconds
+        type: int
+        required: false
+        default: 2
+        description: Initial polling interval; grows while the task remains pending.
+      - name: AsJob
+        type: switch
+        required: false
+        description: Run the wait as a PowerShell background job.

@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-redfish.dev/schemas/quirks.ir.schema.json",
+  "title": "OpenRedfish quirks IR",
+  "description": "Vendor divergence rules stored as data. The Core applies them in QuirkMiddleware; no vendor conditional belongs in C#.",
+  "type": "object",
+  "required": [
+    "ir_version",
+    "kind",
+    "quirks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ir_version": {
+      "$ref": "common.schema.json#/$defs/semver"
+    },
+    "kind": {
+      "const": "quirks"
+    },
+    "quirks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/quirk"
+      }
+    }
+  },
+  "$defs": {
+    "quirk": {
+      "type": "object",
+      "required": [
+        "id",
+        "description",
+        "vendor_match",
+        "trigger",
+        "action",
+        "max_retries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/kebabId"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "vendor_match": {
+          "$ref": "common.schema.json#/$defs/vendorMatch"
+        },
+        "trigger": {
+          "$ref": "#/$defs/trigger"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "retry_backoff",
+            "remap_uri",
+            "coerce_type",
+            "inject_header"
+          ]
+        },
+        "max_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "retry_on_methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/httpMethod"
+          },
+          "description": "Methods the retry applies to. Restrict to idempotent verbs unless the vendor is known to tolerate replay."
+        },
+        "backoff": {
+          "$ref": "#/$defs/backoff"
+        },
+        "reauth_on_401": {
+          "type": "boolean",
+          "default": false,
+          "description": "For retry_backoff: refresh the session token once before retrying. Only meaningful for a 401 trigger."
+        },
+        "remap": {
+          "$ref": "#/$defs/remap"
+        },
+        "coerce": {
+          "$ref": "#/$defs/coerce"
+        },
+        "inject_header": {
+          "$ref": "#/$defs/injectHeader"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "retry_backoff"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "backoff"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "remap_uri"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "remap"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "coerce_type"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "coerce"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "inject_header"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "inject_header"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reauth_on_401": {
+                "const": true
+              }
+            },
+            "required": [
+              "reauth_on_401"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "retry_backoff"
+              }
+            },
+            "required": [
+              "trigger"
+            ]
+          }
+        }
+      ]
+    },
+    "trigger": {
+      "type": "object",
+      "description": "At least one selector is required. Selectors in the same trigger are ANDed unless matches_any is true.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "http_status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "http_status_in": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          }
+        },
+        "error_message_id": {
+          "type": "string",
+          "description": "Redfish MessageId (without the Base.1.x. prefix), e.g. SYS518.",
+          "pattern": "^[A-Za-z0-9_.:-]+$",
+          "maxLength": 128
+        },
+        "header": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "maxLength": 64
+            },
+            "value_contains": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        },
+        "json_path": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/jsonPath"
+            }
+          ],
+          "description": "Payload location whose observed type or presence triggers a coercion."
+        },
+        "uri_matches": {
+          "type": "string",
+          "description": "Glob matched against the request URI (supports *).",
+          "maxLength": 512
+        },
+        "matches_any": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "http_status"
+          ]
+        },
+        {
+          "required": [
+            "http_status_in"
+          ]
+        },
+        {
+          "required": [
+            "error_message_id"
+          ]
+        },
+        {
+          "required": [
+            "header"
+          ]
+        },
+        {
+          "required": [
+            "json_path"
+          ]
+        }
+      ]
+    },
+    "backoff": {
+      "type": "object",
+      "required": [
+        "strategy",
+        "base_ms",
+        "max_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "exponential"
+          ]
+        },
+        "base_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 60000
+        },
+        "max_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 300000
+        },
+        "jitter": {
+          "type": "boolean",
+          "default": true
+        },
+        "respect_retry_after": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "remap": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Glob or literal URI fragment to replace."
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Replacement template."
+        }
+      }
+    },
+    "coerce": {
+      "type": "object",
+      "required": [
+        "json_path",
+        "from_type",
+        "to_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "json_path": {
+          "$ref": "common.schema.json#/$defs/jsonPath"
+        },
+        "from_type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "array",
+            "object"
+          ]
+        },
+        "to_type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "array",
+            "object"
+          ]
+        }
+      }
+    },
+    "injectHeader": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$",
+          "maxLength": 64
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      Shared by the PowerShell module today and by the WAC gateway (aMode) and
+      Angular/DI-hosted extension (vMode) tomorrow. net8.0 keeps the library
+      consumable by LTS hosts that have not moved to .NET 10 yet.
+    -->
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>OpenRedfish.Core</RootNamespace>
+    <AssemblyName>OpenRedfish.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <Description>Vendor-neutral Redfish and Swordfish client core shared by PowerShell and Windows Admin Center surfaces.</Description>
+  </PropertyGroup>
+
+</Project>

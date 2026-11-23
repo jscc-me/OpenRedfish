@@ -1,0 +1,27 @@
+name: openredfish-emulator
+
+# Canonical Tier 2 environment.
+#
+#   docker compose -f tests/emulator/docker-compose.yml up -d --build --wait
+#   docker compose -f tests/emulator/docker-compose.yml down -v
+#
+# The healthcheck gates `--wait`, so a started container is a serving container.
+services:
+  emulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        EMULATOR_REF: ${OPENREDFISH_EMULATOR_REF:-5f51d8ac48e46665a2a85242434f125aa7b25172}
+    image: openredfish/redfish-interface-emulator:local
+    ports:
+      - "${OPENREDFISH_EMULATOR_PORT:-5000}:5000"
+    environment:
+      PYTHONUNBUFFERED: "1"
+    healthcheck:
+      test: ["CMD", "python", "/opt/redfish-emulator/healthcheck.py"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: "no"

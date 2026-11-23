@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-redfish.dev/schemas/operations.ir.schema.json",
+  "title": "OpenRedfish operations IR",
+  "description": "Declarative action contracts. Each operation maps one-to-one to a PowerShell cmdlet and to a typed Core client method, so cmdlet names, HTTP semantics, ETag and 202-Accepted behaviour are decided here rather than in code.",
+  "type": "object",
+  "required": [
+    "ir_version",
+    "kind",
+    "operations"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ir_version": {
+      "$ref": "common.schema.json#/$defs/semver"
+    },
+    "kind": {
+      "const": "operations"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/operation"
+      }
+    }
+  },
+  "$defs": {
+    "operation": {
+      "type": "object",
+      "required": [
+        "id",
+        "ps_cmdlet",
+        "summary",
+        "http_method",
+        "uri_template",
+        "is_mutating",
+        "requires_etag",
+        "is_async_202",
+        "supports_should_process",
+        "input_params",
+        "output_resource"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/kebabId"
+        },
+        "ps_cmdlet": {
+          "type": "string",
+          "description": "Approved-verb PowerShell cmdlet name, e.g. Set-RedfishPowerState.",
+          "pattern": "^[A-Z][a-z]+-[A-Z][A-Za-z0-9]+$",
+          "minLength": 6,
+          "maxLength": 80
+        },
+        "summary": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "http_method": {
+          "type": "string",
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PATCH",
+            "PUT",
+            "DELETE",
+            "NONE"
+          ]
+        },
+        "uri_template": {
+          "type": "string",
+          "description": "Target URI, or the literal NONE for operations with no HTTP call of their own.",
+          "pattern": "^(NONE|/redfish/v1[A-Za-z0-9._~/{}-]*)$"
+        },
+        "is_mutating": {
+          "type": "boolean",
+          "description": "True when the operation can change service state; drives SupportsShouldProcess and -WhatIf."
+        },
+        "requires_etag": {
+          "type": "boolean",
+          "description": "True when the request must carry If-Match derived from a fresh GET."
+        },
+        "is_async_202": {
+          "type": "boolean",
+          "description": "True when a 202 Accepted response must be followed by task-monitor polling."
+        },
+        "supports_should_process": {
+          "type": "boolean"
+        },
+        "input_params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inputParam"
+          }
+        },
+        "output_resource": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Resource name emitted on success, or null when the operation returns nothing.",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "output_cardinality": {
+          "type": "string",
+          "enum": [
+            "none",
+            "single",
+            "collection"
+          ],
+          "default": "single"
+        },
+        "session_effect": {
+          "type": "string",
+          "enum": [
+            "none",
+            "creates",
+            "destroys"
+          ],
+          "default": "none",
+          "description": "Tracks the zero-orphaned-session invariant: creates and destroys must be paired by a test."
+        },
+        "idempotent": {
+          "type": "boolean",
+          "default": false
+        },
+        "related_quirks": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/kebabId"
+          },
+          "uniqueItems": true,
+          "description": "Quirk ids that this operation is known to exercise."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "is_mutating": {
+                "const": true
+              }
+            },
+            "required": [
+              "is_mutating"
+            ]
+          },
+          "then": {
+            "properties": {
+              "supports_should_process": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "is_mutating": {
+                "const": false
+              }
+            },
+            "required": [
+              "is_mutating"
+            ]
+          },
+          "then": {
+            "properties": {
+              "supports_should_process": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "http_method": {
+                "enum": [
+                  "PATCH",
+                  "PUT",
+                  "DELETE"
+                ]
+              }
+            },
+            "required": [
+              "http_method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "is_mutating": {
+                "const": true
+              },
+              "supports_should_process": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "http_method": {
+                "const": "NONE"
+              }
+            },
+            "required": [
+              "http_method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "uri_template": {
+                "const": "NONE"
+              },
+              "is_async_202": {
+                "const": false
+              },
+              "requires_etag": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "uri_template": {
+                "const": "NONE"
+              }
+            },
+            "required": [
+              "uri_template"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http_method": {
+                "const": "NONE"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "session_effect": {
+                "const": "creates"
+              }
+            },
+            "required": [
+              "session_effect"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http_method": {
+                "const": "POST"
+              },
+              "output_resource": {
+                "const": "Session"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "session_effect": {
+                "const": "destroys"
+              }
+            },
+            "required": [
+              "session_effect"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http_method": {
+                "const": "DELETE"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "output_resource": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "output_resource"
+            ]
+          },
+          "then": {
+            "properties": {
+              "output_cardinality": {
+                "const": "none"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "inputParam": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "required",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "string[]",
+            "int",
+            "long",
+            "double",
+            "bool",
+            "switch",
+            "hashtable",
+            "pscustomobject",
+            "datetime",
+            "uri",
+            "securestring",
+            "pscredential",
+            "json"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/description"
+        },
+        "from_pipeline": {
+          "type": "boolean",
+          "default": false
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "aliases": {
+          "$ref": "common.schema.json#/$defs/stringArray"
+        },
+        "default": true,
+        "allowed_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": [
+              "string",
+              "boolean",
+              "integer",
+              "number"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "switch"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

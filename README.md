@@ -1,0 +1,79 @@
+# OpenRedfish
+
+Vendor-neutral, open-source DMTF Redfish and SNIA Swordfish management platform.
+
+- **`OpenRedfish.Core`** — `net8.0;net10.0` client library owning transport, session
+  lifecycle, ETag concurrency, `202 Accepted` task polling, quirk middleware and
+  DTOs. Shared by the PowerShell module and, later, the Windows Admin Center
+  extension (aMode and vMode).
+- **`OpenRedfish.PowerShell`** — thin PS 7.6+ presentation layer (Phase 3).
+- **`spec/ir/`** — the source of truth. Resources, operations, vendor quirks and
+  behavioural scenarios are authored as YAML, validated against JSON Schema
+  2020-12, and consumed by every language target.
+
+```
+open-redfish/
+├── .agent/            STATE.md, BLOCKERS.md (agent state + circuit breaker)
+├── .github/           CI: Tier 1 (IR + build + xUnit), Tier 2 (emulator)
+├── build/             PowerShell entry points (validate, tier 1, emulator)
+├── docs/adr/          architecture decision records
+├── spec/ir/           resources / operations / quirks / scenarios (.ir.yaml)
+├── spec/schemas/      JSON Schemas validating spec/ir/*
+├── src/               OpenRedfish.Core, OpenRedfish.PowerShell
+├── tests/             fixtures, emulator, chaos-proxy, xUnit, Pester
+└── tools/             OpenRedfish.IrValidator (IR contract tool)
+```
+
+## Non-negotiable invariants
+
+1. **IR first** — no resource, cmdlet or OEM workaround without a validated IR entry.
+2. **Shared core** — PowerShell and WAC consume the same client library.
+3. **Zero orphaned sessions** — every session executes
+   `DELETE /redfish/v1/SessionService/Sessions/{id}` on teardown; tests assert zero leaks.
+4. **Per-session TLS** — `-SkipCertificateCheck` is scoped to one session's
+   `HttpClientHandler`, never process-wide.
+5. **OEM escape hatches** — unknown JSON is preserved (every DTO exposes `.Oem` and
+   `.RawJson`); `preserve_oem: true` is schema-enforced.
+6. **No silent truncation** — `System.Text.Json` in C#, `-Depth` of at least 10 in PowerShell.
+7. **Parallel-safe** — an implicit default session for interactive use, and an
+   explicit `-Session` on every cmdlet for `ForEach-Object -Parallel`.
+
+## Quick start
+
+```powershell
+# Tier 1: build, IR contracts, xUnit (no network, no hardware)
+pwsh ./build/Invoke-Tier1.ps1
+
+# Validate the IR only
+pwsh ./build/Validate-IR.ps1 -Strict
+
+# Tier 2: emulator + smoke test
+docker compose -f tests/emulator/docker-compose.yml up -d --build --wait
+pwsh ./build/Test-Emulator.ps1
+docker compose -f tests/emulator/docker-compose.yml down -v
+
+# No Docker? Same upstream emulator, native process:
+pwsh ./build/Start-Emulator.ps1
+pwsh ./build/Test-Emulator.ps1
+pwsh ./build/Stop-Emulator.ps1
+```
+
+## Verification tiers
+
+| Tier | Scope | Entry point |
+| --- | --- | --- |
+| 1 | IR schemas + contracts, xUnit against fixtures | `build/Invoke-Tier1.ps1` |
+| 2 | Live DMTF emulator over HTTP | `tests/emulator` + `build/Test-Emulator.ps1` |
+| 3 | Chaos proxy: 412 / 429 / 503 / malformed JSON | `tests/chaos-proxy` (Phase 4) |
+
+## Status
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 0 | Workspace, IR schemas, emulator harness | **Complete — awaiting HITL Gate 0** |
+| 1 | MVP IR authoring | Not started |
+| 2 | `OpenRedfish.Core` | Not started |
+| 3 | `OpenRedfish.PowerShell` | Not started |
+| 4 | Chaos, Swordfish/PDU/CDU, WAC contract | Not started |
+
+Detailed status and evidence: [.agent/STATE.md](.agent/STATE.md).

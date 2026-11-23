@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      xunit.v3 runs on Microsoft.Testing.Platform: the test project is a normal
+      console executable, so Tier 1 needs no VSTest testhost and behaves the same
+      in CI, on a developer laptop and in a constrained sandbox.
+    -->
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>OpenRedfish.Core.Tests</AssemblyName>
+    <RootNamespace>OpenRedfish.Core.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpenRedfish.Core\OpenRedfish.Core.csproj" />
+    <ProjectReference Include="..\..\tools\OpenRedfish.IrValidator\OpenRedfish.IrValidator.csproj" />
+  </ItemGroup>
+
+</Project>
