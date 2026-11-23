@@ -19,10 +19,10 @@ internal sealed class CliOptions
         OPTIONS
           --spec-dir <path>      Directory containing *.ir.yaml (default: <repo>/spec/ir)
           --schema-dir <path>    Directory containing the JSON Schemas (default: <repo>/spec/schemas)
-          --json                 Emit a machine-readable JSON report on stdout
-          --output <path>        Also write the report to <path>
+          --json                 Emit a machine-readable JSON report (stdout unless --output)
+          --output <path>        Write the report to <path> instead of stdout
           --strict               Treat warnings as failures
-          --quiet                Suppress the human-readable report
+          --quiet                Suppress the human-readable report (JSON is still emitted)
           -h, --help             Show this help
 
         EXIT CODES
@@ -32,17 +32,11 @@ internal sealed class CliOptions
         """;
 
     public string? SpecDirectory { get; private set; }
-
     public string? SchemaDirectory { get; private set; }
-
     public string? OutputPath { get; private set; }
-
     public bool Json { get; private set; }
-
     public bool Strict { get; private set; }
-
     public bool Quiet { get; private set; }
-
     public bool ShowHelp { get; private set; }
 
     public static CliOptions Parse(string[] args)
@@ -112,8 +106,11 @@ internal static class Cli
 
     private static readonly EvaluationOptions Hierarchical = new() { OutputFormat = OutputFormat.Hierarchical };
 
-    public static int Run(string[] args)
+    public static int Run(string[] args, TextWriter? stdout = null, TextWriter? stderr = null)
     {
+        var output = stdout ?? Console.Out;
+        var error = stderr ?? Console.Error;
+
         CliOptions options;
         try
         {
@@ -121,30 +118,30 @@ internal static class Cli
         }
         catch (CliUsageException ex)
         {
-            Console.Error.WriteLine($"error: {ex.Message}");
-            Console.Error.WriteLine();
-            Console.Error.WriteLine(CliOptions.HelpText);
+            error.WriteLine($"error: {ex.Message}");
+            error.WriteLine();
+            error.WriteLine(CliOptions.HelpText);
             return 2;
         }
 
         if (options.ShowHelp)
         {
-            Console.WriteLine(CliOptions.HelpText);
+            output.WriteLine(CliOptions.HelpText);
             return 0;
         }
 
         try
         {
-            return Validate(options);
+            return Validate(options, output, error);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        catch (Exception ex)
         {
-            Console.Error.WriteLine($"error: {ex.Message}");
+            error.WriteLine($"error: {ex.GetType().Name}: {ex.Message}");
             return 2;
         }
     }
 
-    private static int Validate(CliOptions options)
+    private static int Validate(CliOptions options, TextWriter output, TextWriter error)
     {
         var watch = Stopwatch.StartNew();
         var repoRoot = RepoLocator.FindRepositoryRoot();
@@ -153,7 +150,7 @@ internal static class Cli
 
         if (!Directory.Exists(specDirectory))
         {
-            Console.Error.WriteLine($"error: spec directory not found: {specDirectory}");
+            error.WriteLine($"error: spec directory not found: {specDirectory}");
             return 2;
         }
 
@@ -177,7 +174,13 @@ internal static class Cli
             ProcessDocument(file, schemas, model, report);
         }
 
-        SemanticRules.Run(model, report);
+        var context = new ValidationContext(
+            repoRoot,
+            model.ValidatedKinds.Contains("resources"),
+            model.ValidatedKinds.Contains("operations"),
+            model.ValidatedKinds.Contains("quirks"));
+
+        SemanticRules.Run(model, report, context);
         watch.Stop();
 
         var rendered = options.Json
@@ -194,15 +197,11 @@ internal static class Cli
             }
 
             File.WriteAllText(fullPath, rendered + Environment.NewLine);
-            if (!options.Quiet)
-            {
-                Console.WriteLine($"Report written to {fullPath}");
-            }
+            error.WriteLine($"Report written to {fullPath}");
         }
-
-        if (!options.Quiet)
+        else if (!options.Quiet || options.Json)
         {
-            Console.WriteLine(rendered);
+            output.WriteLine(rendered);
         }
 
         return report.HasErrors || (options.Strict && report.WarningCount > 0) ? 1 : 0;
@@ -227,7 +226,7 @@ internal static class Cli
             return;
         }
 
-        var kind = ReadKind(root);
+        var kind = ReadString(root, "kind");
         if (kind is null)
         {
             report.Error(fileName, "/kind", "IR002", "Missing or invalid 'kind' property.");
@@ -254,19 +253,25 @@ internal static class Cli
         var result = schema.Evaluate(element, Hierarchical);
         EvaluationErrors.Collect(result, fileName, report, "IR200");
 
-        var entityCount = 0;
-        if (result.IsValid)
+        if (!result.IsValid)
         {
-            entityCount = Populate(kind, root, fileName, model, report);
+            report.AddDocument(new DocumentResult(fileName, kind, false, 0));
+            return;
         }
 
-        report.AddDocument(new DocumentResult(fileName, kind, result.IsValid, entityCount));
+        var version = ReadString(root, "ir_version");
+        if (!string.IsNullOrEmpty(version))
+        {
+            model.IrVersions.Add(new Entry<string>(fileName, version));
+        }
+
+        var entityCount = Populate(kind, root, fileName, model, report);
+        model.ValidatedKinds.Add(kind);
+        report.AddDocument(new DocumentResult(fileName, kind, true, entityCount));
     }
 
-    private static string? ReadKind(JsonObject root) =>
-        root["kind"] is JsonValue value && value.TryGetValue<string>(out var kind)
-            ? kind
-            : null;
+    private static string? ReadString(JsonObject root, string name) =>
+        root[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     private static int Populate(string kind, JsonObject root, string fileName, SpecModel model, Report report)
     {

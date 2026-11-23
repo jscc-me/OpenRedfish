@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://open-redfish.dev/schemas/operations.ir.schema.json",
   "title": "OpenRedfish operations IR",
-  "description": "Declarative action contracts. Each operation maps one-to-one to a PowerShell cmdlet and to a typed Core client method, so cmdlet names, HTTP semantics, ETag and 202-Accepted behaviour are decided here rather than in code.",
+  "description": "Declarative action contracts. One operation is one PowerShell cmdlet; the item/collection, parameter-set and dispatch shapes are all expressible as data so QuirkMiddleware and cmdlet generation never guess.",
   "type": "object",
   "required": [
     "ir_version",
@@ -35,6 +35,7 @@
         "http_method",
         "uri_template",
         "is_mutating",
+        "teardown",
         "requires_etag",
         "is_async_202",
         "supports_should_process",
@@ -73,12 +74,61 @@
         },
         "uri_template": {
           "type": "string",
-          "description": "Target URI, or the literal NONE for operations with no HTTP call of their own.",
+          "description": "Item URI, or the literal NONE for local-only and parameter-dispatched operations.",
           "pattern": "^(NONE|/redfish/v1[A-Za-z0-9._~/{}-]*)$"
+        },
+        "list_uri_template": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uriTemplate"
+            }
+          ],
+          "description": "Collection URI used when the selector parameter (path_params.from) is omitted. Turns Get-RedfishSystem into a list-or-get cmdlet without a second operation."
+        },
+        "path_params": {
+          "type": "array",
+          "description": "Binds every {placeholder} in uri_template to an input parameter, so a typo cannot silently survive to Phase 2.",
+          "items": {
+            "$ref": "#/$defs/pathParam"
+          }
+        },
+        "query_params": {
+          "type": "array",
+          "description": "Query-string parameters ($expand, $select, ...) modelled as data rather than embedded in the URI.",
+          "items": {
+            "$ref": "#/$defs/queryParam"
+          }
+        },
+        "dispatch": {
+          "type": "object",
+          "description": "Parameter-driven HTTP dispatch for escape-hatch cmdlets such as Invoke-RedfishRequest.",
+          "required": [
+            "method_param",
+            "uri_param"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "method_param": {
+              "$ref": "common.schema.json#/$defs/identifier"
+            },
+            "uri_param": {
+              "$ref": "common.schema.json#/$defs/identifier"
+            },
+            "body_param": {
+              "$ref": "common.schema.json#/$defs/identifier"
+            },
+            "headers_param": {
+              "$ref": "common.schema.json#/$defs/identifier"
+            }
+          }
         },
         "is_mutating": {
           "type": "boolean",
           "description": "True when the operation can change service state; drives SupportsShouldProcess and -WhatIf."
+        },
+        "teardown": {
+          "type": "boolean",
+          "description": "True for cleanup that must never be suppressed. A teardown cmdlet does not take -WhatIf: skipping the DELETE would leak a BMC session, violating the zero-orphaned-session invariant. Teardown executes in Dispose() regardless of user intent."
         },
         "requires_etag": {
           "type": "boolean",
@@ -91,6 +141,20 @@
         "supports_should_process": {
           "type": "boolean"
         },
+        "should_process_when": {
+          "type": "string",
+          "enum": [
+            "always",
+            "mutating_method"
+          ],
+          "default": "always",
+          "description": "When to prompt/WhatIf. mutating_method is for dispatch cmdlets where the verb is a runtime argument."
+        },
+        "returns_raw_json": {
+          "type": "boolean",
+          "default": false,
+          "description": "True when the cmdlet returns the response document untouched instead of a typed resource."
+        },
         "input_params": {
           "type": "array",
           "items": {
@@ -102,7 +166,7 @@
             "string",
             "null"
           ],
-          "description": "Resource name emitted on success, or null when the operation returns nothing.",
+          "description": "Resource name emitted on success, or null when the operation returns nothing or raw JSON.",
           "pattern": "^[A-Z][A-Za-z0-9]*$"
         },
         "output_cardinality": {
@@ -122,7 +186,7 @@
             "destroys"
           ],
           "default": "none",
-          "description": "Tracks the zero-orphaned-session invariant: creates and destroys must be paired by a test."
+          "description": "Tracks the zero-orphaned-session invariant; creates and destroys must be paired."
         },
         "idempotent": {
           "type": "boolean",
@@ -134,7 +198,7 @@
             "$ref": "common.schema.json#/$defs/kebabId"
           },
           "uniqueItems": true,
-          "description": "Quirk ids that this operation is known to exercise."
+          "description": "Quirks this operation is known to exercise. A retry quirk may only be listed when its retry_on_methods contains this operation's method."
         }
       },
       "allOf": [
@@ -143,10 +207,14 @@
             "properties": {
               "is_mutating": {
                 "const": true
+              },
+              "teardown": {
+                "const": false
               }
             },
             "required": [
-              "is_mutating"
+              "is_mutating",
+              "teardown"
             ]
           },
           "then": {
@@ -171,6 +239,9 @@
           "then": {
             "properties": {
               "supports_should_process": {
+                "const": false
+              },
+              "is_async_202": {
                 "const": false
               }
             }
@@ -185,18 +256,104 @@
                   "PUT",
                   "DELETE"
                 ]
+              },
+              "teardown": {
+                "const": false
               }
             },
             "required": [
-              "http_method"
+              "http_method",
+              "teardown"
             ]
           },
           "then": {
             "properties": {
               "is_mutating": {
                 "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "teardown": {
+                "const": true
+              }
+            },
+            "required": [
+              "teardown"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http_method": {
+                "const": "DELETE"
+              },
+              "is_mutating": {
+                "const": true
               },
               "supports_should_process": {
+                "const": false
+              },
+              "session_effect": {
+                "const": "destroys"
+              },
+              "output_resource": {
+                "type": "null"
+              },
+              "output_cardinality": {
+                "const": "none"
+              },
+              "requires_etag": {
+                "const": false
+              },
+              "is_async_202": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "requires_etag": {
+                "const": true
+              }
+            },
+            "required": [
+              "requires_etag"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http_method": {
+                "enum": [
+                  "PATCH",
+                  "PUT",
+                  "DELETE"
+                ]
+              },
+              "is_mutating": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "is_async_202": {
+                "const": true
+              }
+            },
+            "required": [
+              "is_async_202"
+            ]
+          },
+          "then": {
+            "properties": {
+              "is_mutating": {
                 "const": true
               }
             }
@@ -217,9 +374,6 @@
             "properties": {
               "uri_template": {
                 "const": "NONE"
-              },
-              "is_async_202": {
-                "const": false
               },
               "requires_etag": {
                 "const": false
@@ -249,6 +403,46 @@
         {
           "if": {
             "properties": {
+              "dispatch": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "dispatch"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http_method": {
+                "const": "NONE"
+              },
+              "uri_template": {
+                "const": "NONE"
+              },
+              "returns_raw_json": {
+                "const": true
+              },
+              "output_resource": {
+                "type": "null"
+              },
+              "output_cardinality": {
+                "const": "none"
+              },
+              "is_async_202": {
+                "const": false
+              },
+              "requires_etag": {
+                "const": false
+              },
+              "is_mutating": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
               "session_effect": {
                 "const": "creates"
               }
@@ -271,25 +465,6 @@
         {
           "if": {
             "properties": {
-              "session_effect": {
-                "const": "destroys"
-              }
-            },
-            "required": [
-              "session_effect"
-            ]
-          },
-          "then": {
-            "properties": {
-              "http_method": {
-                "const": "DELETE"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
               "output_resource": {
                 "type": "null"
               }
@@ -305,8 +480,72 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "returns_raw_json": {
+                "const": true
+              }
+            },
+            "required": [
+              "returns_raw_json"
+            ]
+          },
+          "then": {
+            "properties": {
+              "output_resource": {
+                "type": "null"
+              }
+            }
+          }
         }
       ]
+    },
+    "pathParam": {
+      "type": "object",
+      "required": [
+        "placeholder",
+        "from"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "placeholder": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "maxLength": 64
+        },
+        "from": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "extract": {
+          "type": "string",
+          "description": "Property read from an object parameter, e.g. Session.Id.",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        }
+      }
+    },
+    "queryParam": {
+      "type": "object",
+      "required": [
+        "name",
+        "from"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_$-]*$",
+          "maxLength": 64
+        },
+        "from": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        }
+      }
     },
     "inputParam": {
       "type": "object",
@@ -342,6 +581,11 @@
         },
         "required": {
           "type": "boolean"
+        },
+        "is_session": {
+          "type": "boolean",
+          "default": false,
+          "description": "Marks the -Session parameter. Every operation except session creation must declare exactly one, which is what makes ForEach-Object -Parallel safe."
         },
         "description": {
           "$ref": "common.schema.json#/$defs/description"

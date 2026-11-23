@@ -1,7 +1,7 @@
-# Phase 0 bootstrap operations.
-# Scope: the three operations that establish and tear down the Core lifecycle.
-# Phase 1 adds the resource CRUD and power/boot operations behind HITL Gate 1.
-ir_version: 0.1.0
+# Phase 1 MVP operation contracts (the nine cmdlets of the MVP).
+# One operation = one cmdlet. List-vs-get is expressed with list_uri_template,
+# placeholder binding with path_params, and parameter-driven dispatch with dispatch.
+ir_version: 0.2.0
 kind: operations
 
 operations:
@@ -15,64 +15,45 @@ operations:
     http_method: POST
     uri_template: /redfish/v1/SessionService/Sessions
     is_mutating: true
+    teardown: false
     requires_etag: false
     is_async_202: false
     supports_should_process: true
     session_effect: creates
+    idempotent: false
     output_resource: Session
     output_cardinality: single
-    related_quirks:
-      - transient-503-retry
+    related_quirks: []
     input_params:
-      - name: ComputerName
-        type: string
-        required: true
-        position: 0
-        from_pipeline: true
-        aliases: [Host]
-        description: Host name or IP address of the Redfish service.
-      - name: Credential
-        type: pscredential
-        required: true
-        position: 1
-        description: Account used to create the session.
-      - name: SkipCertificateCheck
-        type: switch
-        required: false
-        description: >-
-          Skip TLS certificate validation for this session only. The setting is
-          scoped to the session HttpClientHandler and never applied globally.
-      - name: TimeoutSeconds
-        type: int
-        required: false
-        default: 30
-        description: Per-request timeout in seconds for the session.
+      - { name: ComputerName, type: string, required: true, position: 0, from_pipeline: true, aliases: [Host], description: "Host name or IP address of the Redfish service." }
+      - { name: Credential, type: pscredential, required: true, position: 1, description: "Account used to create the session." }
+      - { name: SkipCertificateCheck, type: switch, required: false, description: "Skip TLS certificate validation for this session only. Scoped to this session's HttpClientHandler, never applied globally." }
+      - { name: TimeoutSeconds, type: int, required: false, default: 30, allowed_values: [5, 10, 30, 60, 120, 300], description: "Per-request timeout in seconds for the session." }
 
   - id: disconnect-session
     ps_cmdlet: Disconnect-Redfish
     summary: Delete a Redfish session and release its transport resources.
     description: >-
-      Deletes the session resource and disposes the pooled HttpClient. Disposal is
-      idempotent so that -WhatIf, pipeline termination and exceptions cannot leave
-      an orphaned BMC session.
+      Deletes the session resource and disposes the pooled HttpClient. Teardown is
+      never suppressible: -WhatIf on this cmdlet would leak a BMC session, so the
+      cmdlet deliberately has no ShouldProcess support and Dispose() is idempotent.
     http_method: DELETE
     uri_template: /redfish/v1/SessionService/Sessions/{SessionId}
+    path_params:
+      - { placeholder: SessionId, from: Session, extract: Id }
     is_mutating: true
+    teardown: true
     requires_etag: false
     is_async_202: false
-    supports_should_process: true
+    supports_should_process: false
     session_effect: destroys
+    idempotent: true
     output_resource: null
     output_cardinality: none
     related_quirks:
       - transient-503-retry
     input_params:
-      - name: Session
-        type: pscustomobject
-        required: true
-        position: 0
-        from_pipeline: true
-        description: Session object returned by Connect-Redfish.
+      - { name: Session, type: pscustomobject, required: true, position: 0, from_pipeline: true, is_session: true, description: "Session object returned by Connect-Redfish." }
 
   - id: wait-task
     ps_cmdlet: Wait-RedfishTask
@@ -82,33 +63,184 @@ operations:
       and resolves to the final Task resource. Used by every 202 Accepted operation.
     http_method: GET
     uri_template: /redfish/v1/TaskService/Tasks/{TaskId}
+    path_params:
+      - { placeholder: TaskId, from: Task, extract: Id }
     is_mutating: false
+    teardown: false
     requires_etag: false
     is_async_202: false
     supports_should_process: false
     session_effect: none
+    idempotent: true
     output_resource: Task
     output_cardinality: single
     related_quirks:
       - transient-503-retry
     input_params:
-      - name: Task
-        type: pscustomobject
-        required: true
-        position: 0
-        from_pipeline: true
-        description: Task object or task monitor URI returned by a 202 Accepted response.
-      - name: TimeoutSeconds
-        type: int
-        required: false
-        default: 600
-        description: Maximum time to wait before the cmdlet returns a timeout error.
-      - name: IntervalSeconds
-        type: int
-        required: false
-        default: 2
-        description: Initial polling interval; grows while the task remains pending.
-      - name: AsJob
-        type: switch
-        required: false
-        description: Run the wait as a PowerShell background job.
+      - { name: Task, type: pscustomobject, required: true, position: 0, from_pipeline: true, description: "Task object or task monitor URI returned by a 202 Accepted response." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+      - { name: TimeoutSeconds, type: int, required: false, default: 600, description: "Maximum time to wait before the cmdlet returns a timeout error." }
+      - { name: IntervalSeconds, type: int, required: false, default: 2, description: "Initial polling interval; grows while the task remains pending." }
+      - { name: AsJob, type: switch, required: false, description: "Run the wait as a PowerShell background job." }
+
+  - id: get-system
+    ps_cmdlet: Get-RedfishSystem
+    summary: Read one computer system, or list the systems collection.
+    description: >-
+      Returns the ComputerSystem addressed by SystemId, or the Systems collection
+      when SystemId is omitted.
+    http_method: GET
+    uri_template: /redfish/v1/Systems/{SystemId}
+    list_uri_template: /redfish/v1/Systems
+    path_params:
+      - { placeholder: SystemId, from: SystemId }
+    is_mutating: false
+    teardown: false
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: false
+    session_effect: none
+    idempotent: true
+    output_resource: ComputerSystem
+    output_cardinality: single
+    related_quirks:
+      - transient-503-retry
+    input_params:
+      - { name: SystemId, type: string, required: false, position: 0, from_pipeline: true, description: "System identifier; omit to list every system." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+
+  - id: get-chassis
+    ps_cmdlet: Get-RedfishChassis
+    summary: Read one chassis, or list the chassis collection.
+    description: >-
+      Returns the Chassis addressed by ChassisId, or the Chassis collection when
+      ChassisId is omitted.
+    http_method: GET
+    uri_template: /redfish/v1/Chassis/{ChassisId}
+    list_uri_template: /redfish/v1/Chassis
+    path_params:
+      - { placeholder: ChassisId, from: ChassisId }
+    is_mutating: false
+    teardown: false
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: false
+    session_effect: none
+    idempotent: true
+    output_resource: Chassis
+    output_cardinality: single
+    related_quirks:
+      - transient-503-retry
+    input_params:
+      - { name: ChassisId, type: string, required: false, position: 0, from_pipeline: true, description: "Chassis identifier; omit to list every chassis." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+
+  - id: get-storage
+    ps_cmdlet: Get-RedfishStorage
+    summary: Read one storage subsystem, or list the storage collection.
+    description: >-
+      Returns the Storage addressed by StorageId, or the Storage collection when
+      StorageId is omitted. Volumes are resolved lazily through the Volumes link.
+    http_method: GET
+    uri_template: /redfish/v1/Storage/{StorageId}
+    list_uri_template: /redfish/v1/Storage
+    path_params:
+      - { placeholder: StorageId, from: StorageId }
+    is_mutating: false
+    teardown: false
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: false
+    session_effect: none
+    idempotent: true
+    output_resource: Storage
+    output_cardinality: single
+    related_quirks:
+      - transient-503-retry
+    input_params:
+      - { name: StorageId, type: string, required: false, position: 0, from_pipeline: true, description: "Storage identifier; omit to list every storage subsystem." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+
+  - id: set-power-state
+    ps_cmdlet: Set-RedfishPowerState
+    summary: Request a power transition for a computer system.
+    description: >-
+      Posts a ComputerSystem.Reset action. The server may answer 202 Accepted; the
+      Core then follows the task monitor before re-reading the system.
+    http_method: POST
+    uri_template: /redfish/v1/Systems/{SystemId}/Actions/ComputerSystem.Reset
+    path_params:
+      - { placeholder: SystemId, from: SystemId }
+    is_mutating: true
+    teardown: false
+    requires_etag: false
+    is_async_202: true
+    supports_should_process: true
+    session_effect: none
+    idempotent: false
+    output_resource: ComputerSystem
+    output_cardinality: single
+    related_quirks: []
+    input_params:
+      - { name: SystemId, type: string, required: true, position: 0, from_pipeline: true, description: "System whose power state should change." }
+      - { name: ResetType, type: string, required: true, position: 1, allowed_values: ["On", "ForceOff", "GracefulShutdown", "GracefulRestart", "ForceRestart", "Nmi", "ForceOn", "PushPowerButton", "PowerCycle"], description: "Redfish ResetType to send in the action body." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+
+  - id: set-boot-order
+    ps_cmdlet: Set-RedfishBootOrder
+    summary: Replace the persistent boot order of a computer system.
+    description: >-
+      Patches Boot.BootOrder with a fresh ETag. A stale If-Match is recovered by
+      the ETag refresh quirk rather than surfaced to the caller.
+    http_method: PATCH
+    uri_template: /redfish/v1/Systems/{SystemId}
+    path_params:
+      - { placeholder: SystemId, from: SystemId }
+    is_mutating: true
+    teardown: false
+    requires_etag: true
+    is_async_202: false
+    supports_should_process: true
+    session_effect: none
+    idempotent: true
+    output_resource: ComputerSystem
+    output_cardinality: single
+    related_quirks:
+      - stale-etag-precondition-refresh
+      - transient-503-retry
+    input_params:
+      - { name: SystemId, type: string, required: true, position: 0, from_pipeline: true, description: "System whose boot order should change." }
+      - { name: BootOrder, type: "string[]", required: true, position: 1, description: "Ordered list of boot device identifiers applied at next boot." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+
+  - id: invoke-request
+    ps_cmdlet: Invoke-RedfishRequest
+    summary: Send an arbitrary authenticated Redfish request.
+    description: >-
+      Escape hatch for endpoints that are not yet modelled. The HTTP method and URI
+      are runtime arguments; -WhatIf applies only when the method can mutate state.
+    http_method: NONE
+    uri_template: NONE
+    dispatch:
+      method_param: Method
+      uri_param: Uri
+      body_param: Body
+      headers_param: Headers
+    is_mutating: true
+    teardown: false
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: true
+    should_process_when: mutating_method
+    returns_raw_json: true
+    session_effect: none
+    idempotent: false
+    output_resource: null
+    output_cardinality: none
+    related_quirks: []
+    input_params:
+      - { name: Method, type: string, required: true, position: 0, allowed_values: [GET, HEAD, POST, PATCH, PUT, DELETE], description: "HTTP method to send." }
+      - { name: Uri, type: string, required: true, position: 1, description: "Absolute Redfish path, for example /redfish/v1/Systems." }
+      - { name: Body, type: json, required: false, description: "Request body, serialized with a minimum depth of 10." }
+      - { name: Headers, type: hashtable, required: false, description: "Additional request headers." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }

@@ -5,10 +5,12 @@ namespace OpenRedfish.IrValidator;
 /// <summary>
 /// Turns a hierarchical evaluation result into human-readable findings.
 ///
-/// Two filters are essential for a useful report:
+/// Three filters are essential for a useful report:
 ///  * failures inside an `if` subschema are not findings when the condition simply
 ///    did not match;
-///  * applicator keywords (allOf/anyOf/then/... ) add a summary error that duplicates
+///  * only failing subschemas are traversed, so succeeding branches of anyOf/oneOf
+///    cannot contribute phantom errors;
+///  * applicator keywords (allOf/anyOf/then/...) add a summary error that duplicates
 ///    the concrete child findings, so it is dropped when children exist.
 /// </summary>
 internal static class EvaluationErrors
@@ -77,6 +79,11 @@ internal static class EvaluationErrors
 
         foreach (var detail in result.Details)
         {
+            if (detail.IsValid)
+            {
+                continue;
+            }
+
             Walk(detail, document, report, rule, locationPrefix, currentInsideIf);
         }
     }

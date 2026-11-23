@@ -14,7 +14,8 @@ RUN apt-get update \
 
 WORKDIR /opt/redfish-emulator
 
-# Fetch exactly the pinned commit (works for any reachable SHA on GitHub).
+# Fetch exactly the pinned commit. GitHub allows fetching a reachable SHA by
+# want; a corporate mirror that disallows it needs a clone-plus-checkout fallback.
 RUN git init -q . \
     && git remote add origin "${EMULATOR_REPO}" \
     && git fetch --depth 1 origin "${EMULATOR_REF}" \

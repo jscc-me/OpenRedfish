@@ -6,10 +6,10 @@
   "$defs": {
     "semver": {
       "type": "string",
-      "description": "Semantic version of the IR document (MAJOR.MINOR.PATCH).",
+      "description": "Semantic version of the IR document (MAJOR.MINOR.PATCH). All documents in one repository share the same version.",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
       "examples": [
-        "0.1.0"
+        "0.2.0"
       ]
     },
     "identifier": {
@@ -39,32 +39,33 @@
       "description": "DMTF @odata.type value, including the leading '#'. Version segments are preserved verbatim so generators can pin a schema revision.",
       "pattern": "^#[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$",
       "examples": [
-        "#ServiceRoot.v1_15_0.ServiceRoot",
-        "#StoragePool.v1_0_0.StoragePool"
+        "#ServiceRoot.v1_22_0.ServiceRoot",
+        "#Volume.v1_11_0.Volume"
       ]
     },
     "jsonPath": {
       "type": "string",
-      "description": "Dotted JSON property path relative to a resource document. An optional trailing [*] denotes an array element path. Segment characters follow JSON property names, including OEM keys.",
+      "description": "Dotted JSON property path relative to a resource document. An optional trailing [*] denotes an array element path. Segment characters follow JSON property names, including OEM keys and @odata annotations.",
       "pattern": "^[A-Za-z_@][A-Za-z0-9_@-]*(\\.[A-Za-z_@][A-Za-z0-9_@-]*)*(\\[\\*\\])?$",
       "examples": [
         "AssetTag",
-        "Oem.Dell.DellSystem.BIOS",
-        "Members[*]"
+        "Status.State",
+        "Members@odata.count"
       ]
     },
     "jsonQueryPath": {
       "type": "string",
-      "description": "JSONPath-lite expression used by scenario assertions. Only $, dot-segments, numeric indexes and [*] wildcards are permitted so every language target can implement it identically.",
-      "pattern": "^\\$(\\.[A-Za-z_][A-Za-z0-9_]*|\\[[0-9]+\\]|\\[\\*\\])*$",
+      "description": "JSONPath-lite expression used by scenario assertions. Only $, dot-segments, numeric indexes and [*] wildcards are permitted so every language target can implement it identically. Segments may contain @ and - so @odata annotations and OEM keys are assertable.",
+      "pattern": "^\\$(\\.[A-Za-z_@][A-Za-z0-9_@-]*|\\[[0-9]+\\]|\\[\\*\\])*$",
       "examples": [
         "$.RedfishVersion",
-        "$.Members[*].Id"
+        "$.Members[*].Id",
+        "$.Oem.Contoso-FW.Mode"
       ]
     },
     "uriTemplate": {
       "type": "string",
-      "description": "Absolute Redfish URI path with optional {placeholder} segments.",
+      "description": "Absolute Redfish URI path with optional {placeholder} segments. Query parameters are modelled separately, never embedded here.",
       "pattern": "^/[A-Za-z0-9._~/{}-]*$",
       "examples": [
         "/redfish/v1",

@@ -1,8 +1,14 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
 namespace OpenRedfish.IrValidator;
 
 /// <summary>
 /// Cross-document rules that JSON Schema cannot express: referential integrity,
-/// cmdlet naming, tier discipline and the zero-orphaned-session contract.
+/// cmdlet naming, session lifecycle, placeholder binding and tier discipline.
+/// Rules only run when their target document validated, so one typo cannot
+/// cascade into dozens of secondary findings.
 /// </summary>
 internal static class SemanticRules
 {
@@ -12,14 +18,41 @@ internal static class SemanticRules
         "RawJson",
     };
 
+    private static readonly string[] ObjectParameterTypes = ["pscustomobject", "hashtable", "json"];
+
+    private static readonly Regex PlaceholderPattern = new(
+        "\\{([A-Za-z_][A-Za-z0-9_]*)\\}",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly Lazy<HashSet<string>> ApprovedVerbs = new(LoadApprovedVerbs);
 
-    public static void Run(SpecModel model, Report report)
+    public static void Run(SpecModel model, Report report, ValidationContext context)
     {
+        CheckIrVersions(model, report);
+
         var resourceNames = CheckResources(model, report);
-        var quirkIds = CheckQuirks(model, report);
-        var operationIds = CheckOperations(model, report, resourceNames, quirkIds);
-        CheckScenarios(model, report, operationIds);
+        var quirks = CheckQuirks(model, report);
+        var operationIds = CheckOperations(model, report, resourceNames, quirks, context);
+        CheckScenarios(model, report, operationIds, model.Operations, context);
+    }
+
+    private static void CheckIrVersions(SpecModel model, Report report)
+    {
+        if (model.IrVersions.Count < 2)
+        {
+            return;
+        }
+
+        var distinct = model.IrVersions
+            .Select(entry => entry.Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (distinct.Count > 1)
+        {
+            report.Error(model.IrVersions[0].File, "/ir_version", "IR329",
+                $"All IR documents must share one ir_version; found {string.Join(", ", distinct)}.");
+        }
     }
 
     private static HashSet<string> CheckResources(SpecModel model, Report report)
@@ -59,9 +92,8 @@ internal static class SemanticRules
             var fieldNames = new HashSet<string>(StringComparer.Ordinal);
             var jsonPaths = new HashSet<string>(StringComparer.Ordinal);
 
-            for (var index = 0; index < resource.Fields.Count; index++)
+            foreach (var field in resource.Fields)
             {
-                var field = resource.Fields[index];
                 var fieldLocation = $"{location}/fields[{field.Name}]";
 
                 if (!fieldNames.Add(field.Name))
@@ -83,6 +115,13 @@ internal static class SemanticRules
                         $"'{field.Name}' is reserved: OEM payloads and @odata metadata are preserved by the serializer, not declared as fields.");
                 }
 
+                if (field.JsonPath.Equals("Oem", StringComparison.Ordinal) ||
+                    field.JsonPath.StartsWith("Oem.", StringComparison.Ordinal))
+                {
+                    report.Error(entry.File, fieldLocation, "IR328",
+                        "A field must not project out of Oem: the whole OEM payload is preserved and exposed as .Oem, and a second typed view would diverge on round-trip.");
+                }
+
                 if (field.Type == "reference" && !string.IsNullOrEmpty(field.Resource) && !names.Contains(field.Resource))
                 {
                     report.Error(entry.File, fieldLocation, "IR304",
@@ -96,9 +135,8 @@ internal static class SemanticRules
                 }
             }
 
-            for (var index = 0; index < resource.LazyLinks.Count; index++)
+            foreach (var link in resource.LazyLinks)
             {
-                var link = resource.LazyLinks[index];
                 if (!names.Contains(link.Target))
                 {
                     report.Error(entry.File, $"{location}/lazy_links[{link.Name}]", "IR305",
@@ -110,9 +148,10 @@ internal static class SemanticRules
         return names;
     }
 
-    private static HashSet<string> CheckQuirks(SpecModel model, Report report)
+    private static List<Entry<QuirkDef>> CheckQuirks(SpecModel model, Report report)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var valid = new List<Entry<QuirkDef>>();
 
         foreach (var entry in model.Quirks)
         {
@@ -122,17 +161,28 @@ internal static class SemanticRules
                 report.Error(entry.File, $"/quirks[{quirk.Id}]", "IR300", $"Duplicate quirk id '{quirk.Id}'.");
             }
 
+            valid.Add(entry);
+
             if (quirk.Backoff is { } backoff && backoff.MaxMs < backoff.BaseMs)
             {
                 report.Error(entry.File, $"/quirks[{quirk.Id}]/backoff", "IR312",
                     $"backoff.max_ms ({backoff.MaxMs}) must be greater than or equal to base_ms ({backoff.BaseMs}).");
             }
 
-            if (quirk.Action == "coerce_type" && quirk.Coerce is { } coerce &&
-                string.Equals(coerce.FromType, coerce.ToType, StringComparison.Ordinal))
+            if (quirk.Action == "coerce_type" && quirk.Coerce is { } coerce)
             {
-                report.Error(entry.File, $"/quirks[{quirk.Id}]/coerce", "IR313",
-                    "coerce.from_type and coerce.to_type are identical; the rule can never apply.");
+                if (string.Equals(coerce.FromType, coerce.ToType, StringComparison.Ordinal))
+                {
+                    report.Error(entry.File, $"/quirks[{quirk.Id}]/coerce", "IR313",
+                        "coerce.from_type and coerce.to_type are identical; the rule can never apply.");
+                }
+
+                if (quirk.Trigger?.Payload is { } payload &&
+                    !string.Equals(payload.JsonPath, coerce.JsonPath, StringComparison.Ordinal))
+                {
+                    report.Error(entry.File, $"/quirks[{quirk.Id}]", "IR330",
+                        $"trigger.payload.json_path ('{payload.JsonPath}') and coerce.json_path ('{coerce.JsonPath}') must agree.");
+                }
             }
 
             if (quirk.Action == "retry_backoff" && quirk.MaxRetries == 0)
@@ -142,17 +192,19 @@ internal static class SemanticRules
             }
         }
 
-        return ids;
+        return valid;
     }
 
     private static HashSet<string> CheckOperations(
         SpecModel model,
         Report report,
         HashSet<string> resourceNames,
-        HashSet<string> quirkIds)
+        List<Entry<QuirkDef>> quirks,
+        ValidationContext context)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var cmdlets = new Dictionary<string, Entry<OperationDef>>(StringComparer.OrdinalIgnoreCase);
+        var quirkById = quirks.ToDictionary(entry => entry.Value.Id, entry => entry.Value, StringComparer.Ordinal);
 
         foreach (var entry in model.Operations)
         {
@@ -178,7 +230,8 @@ internal static class SemanticRules
                     $"'{verb}' is not an approved PowerShell verb. Run Get-Verb for the supported list.");
             }
 
-            if (operation.OutputResource is { } outputResource && !resourceNames.Contains(outputResource))
+            if (context.ResourcesValidated && operation.OutputResource is { } outputResource &&
+                !resourceNames.Contains(outputResource))
             {
                 report.Error(entry.File, location, "IR306",
                     $"output_resource '{outputResource}' is not defined in resources IR.");
@@ -190,54 +243,219 @@ internal static class SemanticRules
                     "output_cardinality: collection requires an output_resource.");
             }
 
-            foreach (var quirk in operation.RelatedQuirks.Where(quirk => !quirkIds.Contains(quirk)))
-            {
-                report.Error(entry.File, location, "IR307", $"related_quirks references unknown quirk '{quirk}'.");
-            }
-
-            if (operation.HttpMethod == "NONE" && operation.UriTemplate != "NONE")
-            {
-                report.Error(entry.File, location, "IR310",
-                    "http_method: NONE requires uri_template: NONE.");
-            }
-
-            if (operation.UriTemplate == "NONE" && operation.HttpMethod != "NONE")
-            {
-                report.Error(entry.File, location, "IR310",
-                    "uri_template: NONE requires http_method: NONE.");
-            }
-
-            if (operation.IsMutating && !operation.SupportsShouldProcess)
+            if (operation.IsMutating && !operation.SupportsShouldProcess && !operation.Teardown)
             {
                 report.Error(entry.File, location, "IR311",
                     "Mutating operations must support ShouldProcess so -WhatIf and -Confirm are available.");
             }
 
-            var parameterNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var positions = new HashSet<int>();
-            for (var index = 0; index < operation.InputParams.Count; index++)
-            {
-                var parameter = operation.InputParams[index];
-                var parameterLocation = $"{location}/input_params[{parameter.Name}]";
+            var parameterNames = operation.InputParams
+                .Select(parameter => parameter.Name)
+                .ToHashSet(StringComparer.Ordinal);
 
-                if (!parameterNames.Add(parameter.Name))
+            CheckSessionParameter(entry.File, location, operation, report);
+
+            if (operation.HttpMethod == "NONE" && operation.UriTemplate != "NONE")
+            {
+                report.Error(entry.File, location, "IR310", "http_method: NONE requires uri_template: NONE.");
+            }
+
+            if (operation.UriTemplate == "NONE" && operation.HttpMethod != "NONE")
+            {
+                report.Error(entry.File, location, "IR310", "uri_template: NONE requires http_method: NONE.");
+            }
+
+            CheckPathParameters(entry.File, location, operation, parameterNames, report);
+            CheckListing(entry.File, location, operation, report);
+            CheckDispatch(entry.File, location, operation, parameterNames, report);
+
+            foreach (var parameter in operation.InputParams)
+            {
+                if (parameter.Required && parameter.Default is not null)
                 {
-                    report.Error(entry.File, parameterLocation, "IR318",
-                        $"Duplicate input parameter name '{parameter.Name}'.");
+                    report.Error(entry.File, $"{location}/input_params[{parameter.Name}]", "IR327",
+                        "A required parameter must not declare a default value.");
                 }
 
-                if (parameter.Position is { } position && !positions.Add(position))
+                if (!DefaultMatchesType(parameter))
                 {
-                    report.Error(entry.File, parameterLocation, "IR318",
-                        $"Duplicate input parameter position {position}.");
+                    report.Error(entry.File, $"{location}/input_params[{parameter.Name}]/default", "IR327",
+                        $"The default value does not match declared type '{parameter.Type}'.");
                 }
             }
+
+            foreach (var quirkId in operation.RelatedQuirks)
+            {
+                if (quirkById.TryGetValue(quirkId, out var quirk))
+                {
+                    if (quirk.Action == "retry_backoff" && quirk.RetryOnMethods.Count > 0 &&
+                        operation.HttpMethod is not ("NONE" or "") &&
+                        !quirk.RetryOnMethods.Contains(operation.HttpMethod))
+                    {
+                        report.Error(entry.File, location, "IR325",
+                            $"Quirk '{quirkId}' does not retry {operation.HttpMethod}, so it cannot apply to this operation.");
+                    }
+                }
+                else if (context.QuirksValidated)
+                {
+                    report.Error(entry.File, location, "IR307", $"related_quirks references unknown quirk '{quirkId}'.");
+                }
+            }
+        }
+
+        var creates = model.Operations.Where(entry => entry.Value.SessionEffect == "creates").ToList();
+        var destroys = model.Operations.Where(entry => entry.Value.SessionEffect == "destroys").ToList();
+        if (creates.Count > 0 && destroys.Count == 0)
+        {
+            report.Error(creates[0].File, $"/operations[{creates[0].Value.Id}]", "IR322",
+                "A session-creating operation exists without a matching session-destroying operation.");
         }
 
         return ids;
     }
 
-    private static void CheckScenarios(SpecModel model, Report report, HashSet<string> operationIds)
+    private static void CheckSessionParameter(string file, string location, OperationDef operation, Report report)
+    {
+        var sessionParameters = operation.InputParams.Count(parameter => parameter.IsSession);
+
+        if (operation.SessionEffect == "creates")
+        {
+            if (sessionParameters > 0)
+            {
+                report.Error(file, location, "IR321",
+                    "A session-creating operation must not declare an is_session parameter.");
+            }
+
+            return;
+        }
+
+        if (sessionParameters != 1)
+        {
+            report.Error(file, location, "IR321",
+                $"Every operation except session creation must declare exactly one is_session parameter; found {sessionParameters}.");
+        }
+    }
+
+    private static void CheckPathParameters(
+        string file,
+        string location,
+        OperationDef operation,
+        HashSet<string> parameterNames,
+        Report report)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var pathParam in operation.PathParams)
+        {
+            if (!declared.Add(pathParam.Placeholder))
+            {
+                report.Error(file, $"{location}/path_params", "IR324",
+                    $"Placeholder '{{{pathParam.Placeholder}}}' is declared more than once.");
+            }
+
+            if (!parameterNames.Contains(pathParam.From))
+            {
+                report.Error(file, $"{location}/path_params", "IR324",
+                    $"path_params.from '{pathParam.From}' is not an input parameter.");
+                continue;
+            }
+
+            if (pathParam.Extract is { } extract)
+            {
+                var source = operation.InputParams.First(parameter => parameter.Name == pathParam.From);
+                if (!ObjectParameterTypes.Contains(source.Type, StringComparer.Ordinal))
+                {
+                    report.Error(file, $"{location}/path_params", "IR324",
+                        $"extract is only valid for object parameters; '{source.Name}' is '{source.Type}'.");
+                }
+
+                if (string.IsNullOrWhiteSpace(extract))
+                {
+                    report.Error(file, $"{location}/path_params", "IR324", "extract must name a property.");
+                }
+            }
+        }
+
+        foreach (var template in new[] { operation.UriTemplate, operation.ListUriTemplate })
+        {
+            if (string.IsNullOrEmpty(template) || template == "NONE")
+            {
+                continue;
+            }
+
+            foreach (Match match in PlaceholderPattern.Matches(template))
+            {
+                var placeholder = match.Groups[1].Value;
+                if (!declared.Contains(placeholder))
+                {
+                    report.Error(file, $"{location}/uri_template", "IR324",
+                        $"Placeholder '{{{placeholder}}}' is not declared in path_params.");
+                }
+            }
+        }
+    }
+
+    private static void CheckListing(string file, string location, OperationDef operation, Report report)
+    {
+        if (operation.ListUriTemplate is not { } listUri)
+        {
+            return;
+        }
+
+        if (!operation.UriTemplate.StartsWith(listUri + "/", StringComparison.Ordinal))
+        {
+            report.Error(file, $"{location}/list_uri_template", "IR332",
+                $"list_uri_template '{listUri}' must be a path prefix of uri_template '{operation.UriTemplate}'.");
+            return;
+        }
+
+        var selector = operation.PathParams.FirstOrDefault(pathParam =>
+            operation.UriTemplate.Contains("{" + pathParam.Placeholder + "}", StringComparison.Ordinal) &&
+            !listUri.Contains("{" + pathParam.Placeholder + "}", StringComparison.Ordinal));
+
+        if (selector is null)
+        {
+            report.Error(file, $"{location}/list_uri_template", "IR332",
+                "list_uri_template requires at least one path parameter that only the item URI uses.");
+            return;
+        }
+
+        var source = operation.InputParams.FirstOrDefault(parameter => parameter.Name == selector.From);
+        if (source is null || source.Required)
+        {
+            report.Error(file, $"{location}/list_uri_template", "IR332",
+                $"The selector parameter '{selector.From}' must exist and be optional for list mode to be reachable.");
+        }
+    }
+
+    private static void CheckDispatch(
+        string file,
+        string location,
+        OperationDef operation,
+        HashSet<string> parameterNames,
+        Report report)
+    {
+        if (operation.Dispatch is not { } dispatch)
+        {
+            return;
+        }
+
+        foreach (var name in new[] { dispatch.MethodParam, dispatch.UriParam, dispatch.BodyParam, dispatch.HeadersParam })
+        {
+            if (!string.IsNullOrEmpty(name) && !parameterNames.Contains(name))
+            {
+                report.Error(file, $"{location}/dispatch", "IR333",
+                    $"dispatch parameter '{name}' is not an input parameter.");
+            }
+        }
+    }
+
+    private static void CheckScenarios(
+        SpecModel model,
+        Report report,
+        HashSet<string> operationIds,
+        List<Entry<OperationDef>> operations,
+        ValidationContext context)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
 
@@ -251,26 +469,36 @@ internal static class SemanticRules
                 report.Error(entry.File, location, "IR300", $"Duplicate scenario id '{scenario.Id}'.");
             }
 
-            foreach (var step in scenario.When)
+            if (context.OperationsValidated)
             {
-                if (step.OperationId is { } operationId && !operationIds.Contains(operationId))
+                foreach (var operationId in scenario.When
+                             .Select(step => step.OperationId)
+                             .Concat(scenario.Given.Select(step => step.OperationId))
+                             .Where(id => id is not null))
                 {
-                    report.Error(entry.File, location, "IR314",
-                        $"'when' step references unknown operation '{operationId}'.");
+                    if (!operationIds.Contains(operationId!))
+                    {
+                        report.Error(entry.File, location, "IR314",
+                            $"Scenario step references unknown operation '{operationId}'.");
+                    }
                 }
             }
 
-            foreach (var step in scenario.Given)
+            foreach (var given in scenario.Given.Where(given => given.Path is not null))
             {
-                if (step.OperationId is { } operationId && !operationIds.Contains(operationId))
+                var fixture = Path.Combine(
+                    context.RepositoryRoot,
+                    given.Path!.Replace('/', Path.DirectorySeparatorChar));
+
+                if (!File.Exists(fixture))
                 {
-                    report.Error(entry.File, location, "IR314",
-                        $"'given' step references unknown operation '{operationId}'.");
+                    report.Error(entry.File, location, "IR326",
+                        $"Fixture '{given.Path}' does not exist.");
                 }
             }
 
-            var usesEmulator = scenario.Given.Any(step => step.Kind == "emulator");
-            var usesChaos = scenario.Given.Any(step => step.Kind == "quirk_profile");
+            var usesEmulator = scenario.Given.Any(given => given.Kind == "emulator");
+            var usesChaos = scenario.Given.Any(given => given.Kind == "quirk_profile");
 
             if (scenario.Tier == 1 && (usesEmulator || usesChaos))
             {
@@ -278,24 +506,72 @@ internal static class SemanticRules
                     "Tier 1 scenarios are offline; they must not depend on the emulator or the chaos proxy.");
             }
 
+            if (scenario.Tier == 1 && scenario.When.Any(step => step.Kind != "replay"))
+            {
+                report.Error(entry.File, location, "IR334",
+                    "Tier 1 scenarios must use 'when: { kind: replay }' so no runner can turn them into network calls.");
+            }
+
             if (scenario.Tier == 2 && !usesEmulator)
             {
-                report.Error(entry.File, location, "IR315",
-                    "Tier 2 scenarios must declare a 'given' emulator step.");
+                report.Error(entry.File, location, "IR315", "Tier 2 scenarios must declare a 'given' emulator step.");
             }
 
             if (scenario.Tier == 2 && usesChaos)
             {
-                report.Error(entry.File, location, "IR315",
-                    "Tier 2 scenarios must not use a chaos quirk profile; use Tier 3.");
+                report.Error(entry.File, location, "IR315", "Tier 2 scenarios must not use a chaos quirk profile; use Tier 3.");
             }
 
             if (scenario.Tier == 3 && !usesChaos)
             {
-                report.Error(entry.File, location, "IR315",
-                    "Tier 3 scenarios must declare a 'given' quirk_profile step.");
+                report.Error(entry.File, location, "IR315", "Tier 3 scenarios must declare a 'given' quirk_profile step.");
             }
         }
+
+        var creatingIds = operations
+            .Where(entry => entry.Value.SessionEffect == "creates")
+            .Select(entry => entry.Value.Id)
+            .ToHashSet(StringComparer.Ordinal);
+
+        if (creatingIds.Count == 0)
+        {
+            return;
+        }
+
+        var exercisesCreateAndLeakCheck = model.Scenarios.Any(entry =>
+            entry.Value.When.Any(step => step.OperationId is { } id && creatingIds.Contains(id)) &&
+            entry.Value.Then.Any(node => StepKind(node) == "no_leaked_sessions"));
+
+        if (!exercisesCreateAndLeakCheck)
+        {
+            var file = model.Scenarios.Count > 0 ? model.Scenarios[0].File : "<scenarios>";
+            report.Error(file, "/scenarios", "IR323",
+                "No scenario creates a session and asserts no_leaked_sessions; the zero-orphaned-session invariant is untested.");
+        }
+    }
+
+    private static string? StepKind(JsonNode? node) =>
+        node is JsonObject step && step["kind"] is JsonValue value && value.TryGetValue<string>(out var kind)
+            ? kind
+            : null;
+
+    private static bool DefaultMatchesType(InputParamDef parameter)
+    {
+        if (parameter.Default is not JsonValue value || parameter.Type == "json")
+        {
+            return true;
+        }
+
+        var kind = value.GetValueKind();
+        return parameter.Type switch
+        {
+            "string[]" => kind == JsonValueKind.Array,
+            "string" or "uri" or "datetime" => kind == JsonValueKind.String,
+            "int" or "long" => kind == JsonValueKind.Number && value.TryGetValue<long>(out _),
+            "double" => kind == JsonValueKind.Number,
+            "bool" or "switch" => kind is JsonValueKind.True or JsonValueKind.False,
+            _ => true,
+        };
     }
 
     private static HashSet<string> LoadApprovedVerbs()

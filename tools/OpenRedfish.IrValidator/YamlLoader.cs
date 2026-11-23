@@ -171,6 +171,16 @@ internal static class YamlLoader
             return false;
         }
 
-        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result))
+        {
+            return false;
+        }
+
+        if (!double.IsFinite(result))
+        {
+            throw new IrYamlException($"Number '{value}' is outside the range the validator can represent.");
+        }
+
+        return true;
     }
 }

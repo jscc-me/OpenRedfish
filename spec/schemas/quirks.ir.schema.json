@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://open-redfish.dev/schemas/quirks.ir.schema.json",
   "title": "OpenRedfish quirks IR",
-  "description": "Vendor divergence rules stored as data. The Core applies them in QuirkMiddleware; no vendor conditional belongs in C#.",
+  "description": "Vendor divergence rules stored as data. A trigger names the exchange phase it observes (request or response), and the middleware evaluates it against that phase only. No vendor conditional belongs in C#.",
   "type": "object",
   "required": [
     "ir_version",
@@ -80,10 +80,15 @@
         "backoff": {
           "$ref": "#/$defs/backoff"
         },
+        "refresh_etag": {
+          "type": "boolean",
+          "default": false,
+          "description": "For retry_backoff on 412: re-GET the resource, replace If-Match with the current ETag and replay once."
+        },
         "reauth_on_401": {
           "type": "boolean",
           "default": false,
-          "description": "For retry_backoff: refresh the session token once before retrying. Only meaningful for a 401 trigger."
+          "description": "For retry_backoff on 401: refresh the session token once before retrying."
         },
         "remap": {
           "$ref": "#/$defs/remap"
@@ -114,7 +119,19 @@
           "then": {
             "required": [
               "backoff"
-            ]
+            ],
+            "properties": {
+              "trigger": {
+                "properties": {
+                  "phase": {
+                    "const": "response"
+                  },
+                  "payload": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -131,7 +148,16 @@
           "then": {
             "required": [
               "remap"
-            ]
+            ],
+            "properties": {
+              "trigger": {
+                "properties": {
+                  "phase": {
+                    "const": "request"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -148,7 +174,19 @@
           "then": {
             "required": [
               "coerce"
-            ]
+            ],
+            "properties": {
+              "trigger": {
+                "required": [
+                  "payload"
+                ],
+                "properties": {
+                  "phase": {
+                    "const": "response"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -165,7 +203,48 @@
           "then": {
             "required": [
               "inject_header"
+            ],
+            "properties": {
+              "trigger": {
+                "properties": {
+                  "phase": {
+                    "const": "request"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "refresh_etag": {
+                "const": true
+              }
+            },
+            "required": [
+              "refresh_etag"
             ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "retry_backoff"
+              },
+              "trigger": {
+                "required": [
+                  "http_status"
+                ],
+                "properties": {
+                  "http_status": {
+                    "const": 412
+                  },
+                  "phase": {
+                    "const": "response"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -183,21 +262,49 @@
             "properties": {
               "action": {
                 "const": "retry_backoff"
+              },
+              "trigger": {
+                "required": [
+                  "http_status"
+                ],
+                "properties": {
+                  "http_status": {
+                    "const": 401
+                  },
+                  "phase": {
+                    "const": "response"
+                  }
+                }
               }
-            },
-            "required": [
-              "trigger"
-            ]
+            }
           }
         }
       ]
     },
     "trigger": {
       "type": "object",
-      "description": "At least one selector is required. Selectors in the same trigger are ANDed unless matches_any is true.",
+      "description": "When the rule applies, scoped to one phase of the HTTP exchange. Selectors in the same trigger are ANDed unless match is 'any'. At least one selector is required.",
+      "required": [
+        "phase"
+      ],
       "additionalProperties": false,
-      "minProperties": 1,
       "properties": {
+        "phase": {
+          "type": "string",
+          "enum": [
+            "request",
+            "response"
+          ],
+          "description": "request = before the request is sent; response = after headers/body are read."
+        },
+        "match": {
+          "type": "string",
+          "enum": [
+            "all",
+            "any"
+          ],
+          "default": "all"
+        },
         "http_status": {
           "type": "integer",
           "minimum": 100,
@@ -237,22 +344,34 @@
             }
           }
         },
-        "json_path": {
-          "allOf": [
-            {
-              "$ref": "common.schema.json#/$defs/jsonPath"
-            }
-          ],
-          "description": "Payload location whose observed type or presence triggers a coercion."
-        },
         "uri_matches": {
           "type": "string",
-          "description": "Glob matched against the request URI (supports *).",
+          "description": "Glob matched against the request URI (supports *). Usable in both phases.",
           "maxLength": 512
         },
-        "matches_any": {
-          "type": "boolean",
-          "default": false
+        "payload": {
+          "type": "object",
+          "description": "Response body shape selector. observed_type is the type actually seen on the wire.",
+          "required": [
+            "json_path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "json_path": {
+              "$ref": "common.schema.json#/$defs/jsonPath"
+            },
+            "observed_type": {
+              "type": "string",
+              "enum": [
+                "string",
+                "integer",
+                "number",
+                "boolean",
+                "array",
+                "object"
+              ]
+            }
+          }
         }
       },
       "anyOf": [
@@ -278,8 +397,59 @@
         },
         {
           "required": [
-            "json_path"
+            "payload"
           ]
+        },
+        {
+          "required": [
+            "uri_matches"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "request"
+              }
+            },
+            "required": [
+              "phase"
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "http_status"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "http_status_in"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "error_message_id"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "payload"
+                  ]
+                }
+              }
+            ]
+          }
         }
       ]
     },
@@ -330,14 +500,12 @@
         "from": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512,
-          "description": "Glob or literal URI fragment to replace."
+          "maxLength": 512
         },
         "to": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512,
-          "description": "Replacement template."
+          "maxLength": 512
         }
       }
     },

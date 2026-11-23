@@ -1,0 +1,43 @@
+{
+  "@odata.id": "/redfish/v1/Systems/System-1",
+  "@odata.type": "#ComputerSystem.v1_29_0.ComputerSystem",
+  "Id": "System-1",
+  "Name": "Web Server",
+  "SystemType": "Physical",
+  "Manufacturer": "Contoso",
+  "Model": "Contoso R760",
+  "SKU": "CONTOSO-R760",
+  "SerialNumber": "SANITIZED0001",
+  "PartNumber": "PN-0001",
+  "UUID": "38947555-7742-3448-3784-823347823834",
+  "HostName": "web-01.example.test",
+  "PowerState": "On",
+  "BiosVersion": "2.4.1",
+  "AssetTag": "LAB-0001",
+  "Status": {
+    "State": "Enabled",
+    "Health": "OK",
+    "HealthRollup": "OK"
+  },
+  "ProcessorSummary": {
+    "Count": 2,
+    "Model": "Contoso Xeon Gold",
+    "Status": { "State": "Enabled", "Health": "OK" }
+  },
+  "MemorySummary": {
+    "TotalSystemMemoryGiB": 256,
+    "Status": { "State": "Enabled", "Health": "OK" }
+  },
+  "Boot": {
+    "BootSourceOverrideEnabled": "Once",
+    "BootSourceOverrideTarget": "Pxe",
+    "BootSourceOverrideMode": "UEFI",
+    "BootOrder": ["Hdd", "Pxe", "Cd"]
+  },
+  "Oem": {
+    "Contoso": {
+      "SystemProfile": "Virtualization",
+      "Note": "Sanitized capture."
+    }
+  }
+}

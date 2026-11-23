@@ -1,58 +1,39 @@
-# Phase 0 bootstrap resources.
-# Scope: only the resources required to prove the schema and to anchor the Core
-# session/task lifecycle. Phase 1 extends this document to the full MVP set
-# (ComputerSystem, Chassis, Manager, Storage, Volume) behind HITL Gate 1.
-ir_version: 0.1.0
+# Phase 1 MVP resource contracts.
+# Versions are pinned to the current DMTF/Swordfish schemas queried on 2026-11-22.
+# Nested DMTF objects are projected as leaf fields through dotted json_path values
+# (Status.State) so the DTO surface stays strongly typed without duplicating raw
+# objects. Nothing may project out of Oem: the whole OEM payload is preserved and
+# exposed as .Oem.
+ir_version: 0.2.0
 kind: resources
 
 resources:
   - name: ServiceRoot
-    odata_type: "#ServiceRoot.v1_15_0.ServiceRoot"
+    odata_type: "#ServiceRoot.v1_22_0.ServiceRoot"
     description: >-
-      Entry point of every Redfish service tree. The root advertises the protocol
-      version, service UUID and the collections a client may traverse.
+      Entry point of every Redfish service tree. URI normalization is defined here:
+      the canonical service root URI is /redfish/v1 and a trailing slash is
+      equivalent; clients MUST compare normalized URIs when deduplicating services.
     uri_template: /redfish/v1
     is_singleton: true
     preserve_oem: true
     fields:
-      - name: Id
-        json_path: Id
-        type: string
-        read_only: true
-        required: true
-        description: Identifier of the root service document.
-      - name: Name
-        json_path: Name
-        type: string
-        read_only: true
-        required: true
-        description: Human-readable name of the root service.
-      - name: RedfishVersion
-        json_path: RedfishVersion
-        type: string
-        read_only: true
-        required: true
-        description: Redfish protocol version implemented by the service, for example 1.15.0.
-      - name: UUID
-        json_path: UUID
-        type: string
-        read_only: true
-        format: uuid
-        description: Globally unique identifier of the Redfish service instance.
-      - name: Vendor
-        json_path: Vendor
-        type: string
-        read_only: true
-        description: Vendor of the Redfish service implementation.
-      - name: Product
-        json_path: Product
-        type: string
-        read_only: true
-        description: Product name reported by the vendor.
-    lazy_links: []
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Identifier of the root service document." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable name of the root service." }
+      - { name: RedfishVersion, json_path: RedfishVersion, type: string, read_only: true, required: true, description: "Redfish protocol version implemented by the service, for example 1.22.0." }
+      - { name: UUID, json_path: UUID, type: string, read_only: true, nullable: true, format: uuid, description: "Globally unique identifier of the Redfish service instance." }
+      - { name: Vendor, json_path: Vendor, type: string, read_only: true, nullable: true, description: "Vendor of the Redfish service implementation." }
+      - { name: Product, json_path: Product, type: string, read_only: true, nullable: true, description: "Product name reported by the vendor." }
+    lazy_links:
+      - { name: Systems, json_path: Systems.@odata.id, target: ComputerSystem, is_collection: true, description: "Computer systems managed by this service." }
+      - { name: Chassis, json_path: Chassis.@odata.id, target: Chassis, is_collection: true, description: "Physical chassis visible to this service." }
+      - { name: Managers, json_path: Managers.@odata.id, target: Manager, is_collection: true, description: "Managers (BMCs) exposed by this service." }
+      - { name: Storage, json_path: Storage.@odata.id, target: Storage, is_collection: true, description: "Storage subsystems exposed directly by this service." }
+      - { name: SessionService, json_path: SessionService.@odata.id, target: SessionService, is_collection: false, description: "Service that issues and tracks authenticated sessions." }
+      - { name: Tasks, json_path: Tasks.@odata.id, target: TaskService, is_collection: false, description: "Service that tracks asynchronous operations." }
 
   - name: Session
-    odata_type: "#Session.v1_7_0.Session"
+    odata_type: "#Session.v1_9_0.Session"
     description: >-
       An authenticated Redfish session. Sessions are created by POST to the session
       collection and must always be deleted on teardown; a leaked session is a
@@ -62,40 +43,188 @@ resources:
     is_singleton: false
     preserve_oem: true
     fields:
-      - name: Id
-        json_path: Id
-        type: string
-        read_only: true
-        required: true
-        description: Server-assigned session identifier.
-      - name: Name
-        json_path: Name
-        type: string
-        read_only: true
-        description: Human-readable session name, usually the account name.
-      - name: UserName
-        json_path: UserName
-        type: string
-        read_only: true
-        required: true
-        description: Account name authenticated by this session.
-      - name: Password
-        json_path: Password
-        type: string
-        read_only: false
-        nullable: true
-        description: >-
-          Write-only credential used during session creation. Never emitted on GET
-          and never logged; redacted by the serializer.
-      - name: SessionTimeout
-        json_path: Oem.SessionTimeoutSeconds
-        type: integer
-        read_only: true
-        description: Vendor-reported idle timeout in seconds, when the BMC exposes one.
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned session identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable session name, usually the account name." }
+      - { name: UserName, json_path: UserName, type: string, read_only: true, nullable: true, description: "Account name authenticated by this session." }
+      - { name: Password, json_path: Password, type: string, read_only: false, nullable: true, sensitive: true, description: "Write-only credential used during session creation. Redacted from logs and never emitted on GET." }
+      - { name: ClientOriginIPAddress, json_path: ClientOriginIPAddress, type: string, read_only: true, nullable: true, format: uri, description: "IP address of the client that created the session." }
     lazy_links: []
 
+  - name: ComputerSystem
+    odata_type: "#ComputerSystem.v1_29_0.ComputerSystem"
+    description: >-
+      A compute resource: the primary object for power control, boot configuration
+      and storage discovery.
+    uri_template: /redfish/v1/Systems/{SystemId}
+    collection_uri_template: /redfish/v1/Systems
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned system identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable system name." }
+      - { name: SystemType, json_path: SystemType, type: string, read_only: true, enum: [Physical, Virtual, OS, PhysicallyPartitioned, VirtuallyPartitioned], description: "Whether the system is physical, virtual or an OS instance." }
+      - { name: Manufacturer, json_path: Manufacturer, type: string, read_only: true, nullable: true, description: "System manufacturer." }
+      - { name: Model, json_path: Model, type: string, read_only: true, nullable: true, description: "System model." }
+      - { name: SKU, json_path: SKU, type: string, read_only: true, nullable: true, description: "Manufacturer SKU." }
+      - { name: SerialNumber, json_path: SerialNumber, type: string, read_only: true, nullable: true, description: "System serial number." }
+      - { name: PartNumber, json_path: PartNumber, type: string, read_only: true, nullable: true, description: "Manufacturer part number." }
+      - { name: UUID, json_path: UUID, type: string, read_only: true, nullable: true, format: uuid, description: "Globally unique identifier of the system." }
+      - { name: HostName, json_path: HostName, type: string, read_only: false, nullable: true, description: "Host name reported by the operating system." }
+      - { name: PowerState, json_path: PowerState, type: string, read_only: true, nullable: true, enum: ["On", "Off", "PoweringOn", "PoweringOff", "Paused", "Unknown"], description: "Current power state of the system." }
+      - { name: BiosVersion, json_path: BiosVersion, type: string, read_only: true, nullable: true, description: "Version of the system BIOS or firmware." }
+      - { name: AssetTag, json_path: AssetTag, type: string, read_only: false, nullable: true, description: "Customer-assigned asset tag; writable through PATCH." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+      - { name: StatusHealth, json_path: Status.Health, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Health reported in Status.Health." }
+      - { name: StatusHealthRollup, json_path: Status.HealthRollup, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Aggregate health of subordinate resources." }
+      - { name: ProcessorCount, json_path: ProcessorSummary.Count, type: integer, read_only: true, nullable: true, description: "Number of processors installed in the system." }
+      - { name: ProcessorModel, json_path: ProcessorSummary.Model, type: string, read_only: true, nullable: true, description: "Model string of the installed processors." }
+      - { name: TotalSystemMemoryGiB, json_path: MemorySummary.TotalSystemMemoryGiB, type: number, read_only: true, nullable: true, description: "Total installed memory in gibibytes." }
+      - { name: BootSourceOverrideEnabled, json_path: Boot.BootSourceOverrideEnabled, type: string, read_only: false, nullable: true, enum: [Disabled, Once, Continuous], description: "Whether the one-time or continuous boot override is active." }
+      - { name: BootSourceOverrideTarget, json_path: Boot.BootSourceOverrideTarget, type: string, read_only: false, nullable: true, enum: [None, Pxe, Floppy, Cd, Usb, Hdd, BiosSetup, Utilities, Diags, UefiShell, UefiTarget, SDCard, UefiHttp, RemoteDrive, UefiBootNext, Recovery], description: "Device the next boot should use." }
+      - { name: BootSourceOverrideMode, json_path: Boot.BootSourceOverrideMode, type: string, read_only: false, nullable: true, enum: [Legacy, UEFI], description: "Boot mode used for the override." }
+      - { name: UefiTargetBootSourceOverride, json_path: Boot.UefiTargetBootSourceOverride, type: string, read_only: false, nullable: true, description: "UEFI device path used when the override target is UefiTarget." }
+      - { name: BootOrder, json_path: Boot.BootOrder, type: array, items_type: string, read_only: false, nullable: true, description: "Ordered boot device list applied at next boot." }
+    lazy_links:
+      - { name: Storage, json_path: Storage.@odata.id, target: Storage, is_collection: true, description: "Storage subsystems attached to this system." }
+      - { name: ManagedBy, json_path: Links.ManagedBy, target: Manager, is_collection: true, description: "Managers responsible for this system." }
+      - { name: Chassis, json_path: Links.Chassis, target: Chassis, is_collection: true, description: "Chassis that physically contain this system." }
+
+  - name: Chassis
+    odata_type: "#Chassis.v1_29_0.Chassis"
+    description: >-
+      A physical enclosure. Chassis carries form factor, dimensions and thermal
+      context for the systems it contains.
+    uri_template: /redfish/v1/Chassis/{ChassisId}
+    collection_uri_template: /redfish/v1/Chassis
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned chassis identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable chassis name." }
+      - { name: ChassisType, json_path: ChassisType, type: string, read_only: true, required: true, enum: [Rack, Blade, Enclosure, StandAlone, Card, Cartridge, Row, Pod, Expansion, Sidecar, Zone, Sled, Drawer, Component, Other], description: "Form factor of the chassis." }
+      - { name: Manufacturer, json_path: Manufacturer, type: string, read_only: true, nullable: true, description: "Chassis manufacturer." }
+      - { name: Model, json_path: Model, type: string, read_only: true, nullable: true, description: "Chassis model." }
+      - { name: SKU, json_path: SKU, type: string, read_only: true, nullable: true, description: "Manufacturer SKU." }
+      - { name: SerialNumber, json_path: SerialNumber, type: string, read_only: true, nullable: true, description: "Chassis serial number." }
+      - { name: PartNumber, json_path: PartNumber, type: string, read_only: true, nullable: true, description: "Manufacturer part number." }
+      - { name: PowerState, json_path: PowerState, type: string, read_only: true, nullable: true, enum: ["On", "Off", "PoweringOn", "PoweringOff", "Paused", "Unknown"], description: "Current power state of the chassis." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+      - { name: StatusHealth, json_path: Status.Health, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Health reported in Status.Health." }
+      - { name: HeightMm, json_path: HeightMm, type: number, read_only: true, nullable: true, description: "Chassis height in millimetres." }
+      - { name: WidthMm, json_path: WidthMm, type: number, read_only: true, nullable: true, description: "Chassis width in millimetres." }
+      - { name: DepthMm, json_path: DepthMm, type: number, read_only: true, nullable: true, description: "Chassis depth in millimetres." }
+      - { name: WeightKg, json_path: WeightKg, type: number, read_only: true, nullable: true, description: "Chassis weight in kilograms." }
+      - { name: AssetTag, json_path: AssetTag, type: string, read_only: false, nullable: true, description: "Customer-assigned asset tag; writable through PATCH." }
+    lazy_links:
+      - { name: ComputerSystems, json_path: Links.ComputerSystems, target: ComputerSystem, is_collection: true, description: "Systems installed in this chassis." }
+      - { name: ManagedBy, json_path: Links.ManagedBy, target: Manager, is_collection: true, description: "Managers responsible for this chassis." }
+
+  - name: Manager
+    odata_type: "#Manager.v1_25_0.Manager"
+    description: >-
+      A management controller (BMC, enclosure manager or rack manager) and the
+      services it hosts.
+    uri_template: /redfish/v1/Managers/{ManagerId}
+    collection_uri_template: /redfish/v1/Managers
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned manager identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable manager name." }
+      - { name: ManagerType, json_path: ManagerType, type: string, read_only: true, enum: [ManagementController, EnclosureManager, BMC, RackManager, AuxiliaryController, Service], description: "Role of the manager." }
+      - { name: Manufacturer, json_path: Manufacturer, type: string, read_only: true, nullable: true, description: "Manager manufacturer." }
+      - { name: Model, json_path: Model, type: string, read_only: true, nullable: true, description: "Manager model." }
+      - { name: FirmwareVersion, json_path: FirmwareVersion, type: string, read_only: true, nullable: true, description: "Firmware version running on the manager." }
+      - { name: UUID, json_path: UUID, type: string, read_only: true, nullable: true, format: uuid, description: "Globally unique identifier of the manager." }
+      - { name: DateTime, json_path: DateTime, type: string, read_only: false, nullable: true, format: date-time, description: "Current date and time on the manager." }
+      - { name: DateTimeLocalOffset, json_path: DateTimeLocalOffset, type: string, read_only: false, nullable: true, description: "UTC offset of the manager clock, for example +00:00." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+      - { name: StatusHealth, json_path: Status.Health, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Health reported in Status.Health." }
+    lazy_links:
+      - { name: ManagerForServers, json_path: Links.ManagerForServers, target: ComputerSystem, is_collection: true, description: "Systems managed by this manager." }
+      - { name: ManagerForChassis, json_path: Links.ManagerForChassis, target: Chassis, is_collection: true, description: "Chassis managed by this manager." }
+
+  - name: Storage
+    odata_type: "#Storage.v1_23_0.Storage"
+    description: >-
+      A storage subsystem: the container for volumes and the drives that back them.
+      Swordfish adds StoragePool and StorageService above this layer.
+    uri_template: /redfish/v1/Storage/{StorageId}
+    collection_uri_template: /redfish/v1/Storage
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned storage identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable storage subsystem name." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+      - { name: StatusHealth, json_path: Status.Health, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Health reported in Status.Health." }
+      - { name: Drives, json_path: Drives, type: array, items_type: object, read_only: true, nullable: true, description: "Drive references backing this storage subsystem, preserved as embedded objects." }
+      - { name: StorageControllers, json_path: StorageControllers, type: array, items_type: object, read_only: true, nullable: true, description: "Controller objects that own the drives." }
+      - { name: Identifiers, json_path: Identifiers, type: array, items_type: object, read_only: true, nullable: true, description: "Durable identifiers assigned to the storage subsystem." }
+    lazy_links:
+      - { name: Volumes, json_path: Volumes.@odata.id, target: Volume, is_collection: true, description: "Volumes presented by this storage subsystem." }
+
+  - name: Volume
+    odata_type: "#Volume.v1_11_0.Volume"
+    description: >-
+      A block volume presented to a host, including capacity, RAID layout and
+      cache policy.
+    uri_template: /redfish/v1/Storage/{StorageId}/Volumes/{VolumeId}
+    collection_uri_template: /redfish/v1/Storage/{StorageId}/Volumes
+    is_singleton: false
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned volume identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable volume name." }
+      - { name: CapacityBytes, json_path: CapacityBytes, type: integer, read_only: true, nullable: true, format: int64, description: "Volume capacity in bytes." }
+      - { name: VolumeType, json_path: VolumeType, type: string, read_only: true, nullable: true, enum: [Mirrored, NonRedundant, StripedWithParity, SpannedMirrors, SpannedStripesWithParity], description: "Data protection scheme of the volume." }
+      - { name: RAIDType, json_path: RAIDType, type: string, read_only: true, nullable: true, enum: [None, RAID0, RAID1, RAID3, RAID5, RAID6, RAID10, RAID50, RAID60], description: "RAID layout of the volume." }
+      - { name: Encrypted, json_path: Encrypted, type: boolean, read_only: true, nullable: true, description: "Whether the volume is encrypted at rest." }
+      - { name: BlockSizeBytes, json_path: BlockSizeBytes, type: integer, read_only: true, nullable: true, format: int64, description: "Block size of the volume in bytes." }
+      - { name: OptimumIOSizeBytes, json_path: OptimumIOSizeBytes, type: integer, read_only: true, nullable: true, format: int64, description: "Preferred I/O size in bytes." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+      - { name: StatusHealth, json_path: Status.Health, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Health reported in Status.Health." }
+      - { name: ReadCachePolicy, json_path: ReadCachePolicy, type: string, read_only: false, nullable: true, enum: [ReadAhead, AdaptiveReadAhead, Off, None], description: "Read cache policy of the volume." }
+      - { name: WriteCachePolicy, json_path: WriteCachePolicy, type: string, read_only: false, nullable: true, enum: [WriteThrough, ProtectedWriteBack, UnprotectedWriteBack, Off, None], description: "Write cache policy of the volume." }
+      - { name: Identifiers, json_path: Identifiers, type: array, items_type: object, read_only: true, nullable: true, description: "Durable identifiers assigned to the volume." }
+    lazy_links: []
+
+  - name: SessionService
+    odata_type: "#SessionService.v1_2_0.SessionService"
+    description: >-
+      The service that issues and tracks sessions. Its Sessions collection is the
+      only supported way to create an authenticated session.
+    uri_template: /redfish/v1/SessionService
+    is_singleton: true
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Identifier of the session service document." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable session service name." }
+      - { name: ServiceEnabled, json_path: ServiceEnabled, type: boolean, read_only: false, nullable: true, description: "Whether session authentication is enabled." }
+      - { name: SessionTimeout, json_path: SessionTimeout, type: integer, read_only: false, nullable: true, description: "Idle session timeout in seconds." }
+      - { name: AbsoluteSessionTimeout, json_path: AbsoluteSessionTimeout, type: integer, read_only: false, nullable: true, description: "Absolute session lifetime in seconds when enabled." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+    lazy_links:
+      - { name: Sessions, json_path: Sessions.@odata.id, target: Session, is_collection: true, description: "Active sessions issued by this service." }
+
+  - name: TaskService
+    odata_type: "#TaskService.v1_3_0.TaskService"
+    description: >-
+      The service that tracks asynchronous operations and their task monitors.
+    uri_template: /redfish/v1/TaskService
+    is_singleton: true
+    preserve_oem: true
+    fields:
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Identifier of the task service document." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable task service name." }
+      - { name: ServiceEnabled, json_path: ServiceEnabled, type: boolean, read_only: false, nullable: true, description: "Whether the task service is enabled." }
+      - { name: CompletedTaskOverWritePolicy, json_path: CompletedTaskOverWritePolicy, type: string, read_only: false, nullable: true, enum: [Manual, Oldest], description: "How completed tasks are evicted from the task table." }
+      - { name: StatusState, json_path: Status.State, type: string, read_only: true, enum: [Enabled, Disabled, StandbyOffline, StandbySpare, InTest, Starting, Absent, UnavailableOffline, Deferring, Quiesced], description: "Operational state reported in Status.State." }
+    lazy_links:
+      - { name: Tasks, json_path: Tasks.@odata.id, target: Task, is_collection: true, description: "Tasks currently tracked by this service." }
+
   - name: Task
-    odata_type: "#Task.v1_7_0.Task"
+    odata_type: "#Task.v1_7_4.Task"
     description: >-
       Long-running operation status. A 202 Accepted response points at a task
       monitor that eventually resolves to this resource.
@@ -104,58 +233,14 @@ resources:
     is_singleton: false
     preserve_oem: true
     fields:
-      - name: Id
-        json_path: Id
-        type: string
-        read_only: true
-        required: true
-        description: Server-assigned task identifier.
-      - name: Name
-        json_path: Name
-        type: string
-        read_only: true
-        description: Human-readable task name.
-      - name: TaskState
-        json_path: TaskState
-        type: string
-        read_only: true
-        required: true
-        description: Current lifecycle state of the task.
-        enum: [New, Starting, Running, Suspended, Interrupted, Pending, Stopping, Completed, Killed, Exception, Service]
-      - name: TaskStatus
-        json_path: TaskStatus
-        type: string
-        read_only: true
-        description: Health of the task, independent of its lifecycle state.
-        enum: [OK, Warning, Critical]
-      - name: PercentComplete
-        json_path: PercentComplete
-        type: integer
-        read_only: true
-        format: int64
-        description: Completion percentage in the range 0 through 100.
-      - name: StartTime
-        json_path: StartTime
-        type: string
-        read_only: true
-        format: date-time
-        description: Time the task started, in ISO 8601 format.
-      - name: EndTime
-        json_path: EndTime
-        type: string
-        read_only: true
-        format: date-time
-        description: Time the task finished, in ISO 8601 format.
-      - name: TaskMonitor
-        json_path: TaskMonitor
-        type: string
-        read_only: true
-        format: uri
-        description: URI that a client polls to observe the running task.
-      - name: Messages
-        json_path: Messages
-        type: array
-        items_type: object
-        read_only: true
-        description: Diagnostic messages attached to the task.
+      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Server-assigned task identifier." }
+      - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable task name." }
+      - { name: TaskState, json_path: TaskState, type: string, read_only: true, required: true, enum: [New, Starting, Running, Suspended, Interrupted, Pending, Stopping, Completed, Killed, Exception, Service], description: "Current lifecycle state of the task." }
+      - { name: TaskStatus, json_path: TaskStatus, type: string, read_only: true, nullable: true, enum: [OK, Warning, Critical], description: "Health of the task, independent of its lifecycle state." }
+      - { name: PercentComplete, json_path: PercentComplete, type: integer, read_only: true, nullable: true, format: int64, description: "Completion percentage in the range 0 through 100." }
+      - { name: StartTime, json_path: StartTime, type: string, read_only: true, nullable: true, format: date-time, description: "Time the task started, in ISO 8601 format." }
+      - { name: EndTime, json_path: EndTime, type: string, read_only: true, nullable: true, format: date-time, description: "Time the task finished, in ISO 8601 format." }
+      - { name: TaskMonitor, json_path: TaskMonitor, type: string, read_only: true, nullable: true, format: uri, description: "URI that a client polls to observe the running task." }
+      - { name: PayloadTargetUri, json_path: Payload.TargetUri, type: string, read_only: true, nullable: true, format: uri, description: "URI of the resource the task is operating on." }
+      - { name: Messages, json_path: Messages, type: array, items_type: object, read_only: true, nullable: true, description: "Diagnostic messages attached to the task." }
     lazy_links: []

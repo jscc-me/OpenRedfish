@@ -41,7 +41,7 @@ open-redfish/
 ## Quick start
 
 ```powershell
-# Tier 1: build, IR contracts, xUnit (no network, no hardware)
+# Tier 1: build, IR contracts, xUnit (one restore, then offline; no hardware)
 pwsh ./build/Invoke-Tier1.ps1
 
 # Validate the IR only
@@ -71,7 +71,7 @@ pwsh ./build/Stop-Emulator.ps1
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Workspace, IR schemas, emulator harness | **Complete — awaiting HITL Gate 0** |
-| 1 | MVP IR authoring | Not started |
+| 1 | MVP IR authoring | **Complete — awaiting HITL Gate 1** |
 | 2 | `OpenRedfish.Core` | Not started |
 | 3 | `OpenRedfish.PowerShell` | Not started |
 | 4 | Chaos, Swordfish/PDU/CDU, WAC contract | Not started |

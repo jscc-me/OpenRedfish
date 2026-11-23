@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://open-redfish.dev/schemas/scenarios.ir.schema.json",
   "title": "OpenRedfish scenarios IR",
-  "description": "Language-agnostic BDD contracts. The same document drives xUnit fixtures, Pester suites and the live emulator, so behavioural expectations never live in only one language.",
+  "description": "Language-agnostic BDD contracts. Tier 1 replays fixtures without any network call; tier 2 speaks to the emulator; tier 3 exercises the chaos proxy. The same document drives xUnit and Pester.",
   "type": "object",
   "required": [
     "ir_version",
@@ -56,7 +56,7 @@
             2,
             3
           ],
-          "description": "1 = offline fixtures, 2 = emulator over HTTP, 3 = chaos proxy in front of the emulator."
+          "description": "1 = offline fixture replay, 2 = emulator over HTTP, 3 = chaos proxy in front of the emulator."
         },
         "tags": {
           "type": "array",
@@ -85,7 +85,110 @@
             "$ref": "#/$defs/thenStep"
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "tier": {
+                "const": 1
+              }
+            },
+            "required": [
+              "tier"
+            ]
+          },
+          "then": {
+            "properties": {
+              "when": {
+                "items": {
+                  "properties": {
+                    "kind": {
+                      "const": "replay"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              },
+              "given": {
+                "not": {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "emulator",
+                          "quirk_profile"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tier": {
+                "const": 2
+              }
+            },
+            "required": [
+              "tier"
+            ]
+          },
+          "then": {
+            "properties": {
+              "given": {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "emulator"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tier": {
+                "const": 3
+              }
+            },
+            "required": [
+              "tier"
+            ]
+          },
+          "then": {
+            "properties": {
+              "given": {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "quirk_profile"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "givenStep": {
       "type": "object",
@@ -109,7 +212,8 @@
         },
         "path": {
           "type": "string",
-          "description": "Fixture path relative to the repository root."
+          "description": "Fixture path, always under tests/fixtures and always .json.",
+          "pattern": "^tests/fixtures/[A-Za-z0-9._/-]+\\.json$"
         },
         "base_url": {
           "type": "string",
@@ -117,11 +221,13 @@
         },
         "mockup": {
           "type": "string",
-          "description": "Emulator mockup family, e.g. Redfish or Swordfish."
+          "enum": [
+            "Redfish",
+            "Swordfish"
+          ]
         },
         "profile": {
-          "type": "string",
-          "description": "Chaos profile id for Tier 3."
+          "$ref": "common.schema.json#/$defs/kebabId"
         },
         "operation_id": {
           "$ref": "common.schema.json#/$defs/kebabId"
@@ -218,6 +324,7 @@
         "kind": {
           "type": "string",
           "enum": [
+            "replay",
             "operation",
             "http_request",
             "parallel"
@@ -346,8 +453,7 @@
         },
         "equals": true,
         "matches": {
-          "type": "string",
-          "description": "Regular expression anchored by the runner."
+          "type": "string"
         },
         "name": {
           "type": "string",

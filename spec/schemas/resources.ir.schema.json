@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://open-redfish.dev/schemas/resources.ir.schema.json",
   "title": "OpenRedfish resources IR",
-  "description": "Canonical domain models. Every resource is authored here before any C#, PowerShell or TypeScript type exists. OEM payloads must be preserved, therefore preserve_oem is fixed to true.",
+  "description": "Canonical domain models. Every resource is authored here before any C#, PowerShell or TypeScript type exists. Nested DMTF objects are projected as leaf fields through dotted json_path values (Status.State), never duplicated as loosely typed objects. OEM payloads must be preserved wholesale, therefore preserve_oem is fixed to true and no field may project out of Oem.",
   "type": "object",
   "required": [
     "ir_version",
@@ -31,6 +31,7 @@
       "required": [
         "name",
         "odata_type",
+        "description",
         "preserve_oem",
         "fields"
       ],
@@ -81,7 +82,7 @@
         },
         "lazy_links": {
           "type": "array",
-          "description": "Child @odata.id properties that are resolved on demand rather than eagerly.",
+          "description": "Child @odata.id properties resolved on demand rather than eagerly.",
           "items": {
             "$ref": "#/$defs/lazyLink"
           }
@@ -94,13 +95,14 @@
         "name",
         "json_path",
         "type",
-        "read_only"
+        "read_only",
+        "description"
       ],
       "additionalProperties": false,
       "properties": {
         "name": {
           "type": "string",
-          "description": "Canonical property name generated on the DTO.",
+          "description": "Canonical property name generated on the DTO (PascalCase, no underscores).",
           "pattern": "^[A-Z][A-Za-z0-9]*$",
           "minLength": 2,
           "maxLength": 64
@@ -122,7 +124,7 @@
         },
         "read_only": {
           "type": "boolean",
-          "description": "True when a PATCH/POST must never emit this property."
+          "description": "True when a PATCH/POST must never emit this property. False marks a writable property."
         },
         "required": {
           "type": "boolean",
@@ -131,6 +133,11 @@
         "nullable": {
           "type": "boolean",
           "default": false
+        },
+        "sensitive": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for credential-like values that must be redacted from logs, traces and formatted output. Required for write-only secrets such as Session.Password."
         },
         "description": {
           "$ref": "common.schema.json#/$defs/description"
@@ -143,8 +150,7 @@
             "uuid",
             "int64",
             "duration"
-          ],
-          "description": "Optional wire format hint used by generated converters."
+          ]
         },
         "items_type": {
           "type": "string",
@@ -231,6 +237,25 @@
             "required": [
               "resource"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "sensitive": {
+                "const": true
+              }
+            },
+            "required": [
+              "sensitive"
+            ]
+          },
+          "then": {
+            "properties": {
+              "read_only": {
+                "const": false
+              }
+            }
           }
         }
       ]

@@ -12,7 +12,7 @@ internal static class SchemaLinter
     private static readonly HashSet<string> KnownKeywords = new(StringComparer.Ordinal)
     {
         "$schema", "$id", "$ref", "$anchor", "$dynamicRef", "$dynamicAnchor", "$vocabulary",
-        "$comment", "$defs", "definitions", "dependencies",
+        "$comment", "$defs",
         "allOf", "anyOf", "oneOf", "not", "if", "then", "else", "dependentSchemas",
         "prefixItems", "items", "contains", "properties", "patternProperties",
         "additionalProperties", "propertyNames", "unevaluatedItems", "unevaluatedProperties",

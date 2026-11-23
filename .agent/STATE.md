@@ -1,132 +1,132 @@
 # OpenRedfish — Agent State
 
 - **Last updated:** 2026-11-22
-- **Current phase:** Phase 0 — complete, awaiting **HITL Gate 0** approval
-- **Repository baseline:** `5642472` `chore: bootstrap Phase 0 (IR schemas, validator, emulator harness)`
-- **Next action:** on approval, start Phase 1 (MVP IR authoring: the full resource
-  set, the nine MVP operations, expanded quirks and scenarios) and then stop at
-  HITL Gate 1 before writing production C#/PowerShell.
+- **Current phase:** Phase 1 complete — awaiting **HITL Gate 1** approval
+- **Contract version:** IR `0.2.0` (Phase 0 shipped 0.1.0; no implementation consumed it)
+- **Next action:** on approval, start Phase 2 (`OpenRedfish.Core`: transport, session
+  lifecycle, quirk middleware, task monitor, DTO generation) and stop before Phase 3.
 
-## Phase 0 checklist
+## Phase status
 
-- [x] Repository skeleton (`.agent`, `docs`, `spec`, `src`, `tests`, `build`, `tools`)
-- [x] .NET solution `OpenRedfish.sln` (.NET 10 SDK, `net8.0;net10.0` Core)
-- [x] JSON Schemas 2020-12 for resources, operations, quirks, scenarios + shared defs
-- [x] IR validator (schema + meta-schema + keyword lint + cross-file rules)
-- [x] Bootstrap IR documents (3 resources, 3 operations, 3 quirks, 3 scenarios)
-- [x] Tier 1 xUnit gate (5 tests) wired into `build/Invoke-Tier1.ps1`
-- [x] Dockerized DMTF emulator harness with healthcheck
-- [x] Native emulator fallback (no Docker on this workstation)
-- [x] CI: Tier 1 + Tier 2 jobs
-- [x] ADR-0001 (IR-first) and ADR-0002 (runtime/tooling)
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 0 | Workspace, IR schemas, emulator harness | Complete (Gate 0 approved 2026-11-22) |
+| 1 | MVP IR authoring | Complete — awaiting Gate 1 |
+| 2 | `OpenRedfish.Core` | Not started |
+| 3 | `OpenRedfish.PowerShell` | Not started |
+| 4 | Chaos, Swordfish/PDU/CDU, WAC contract | Not started |
+
+## Gate 0 review outcome
+
+An independent adversarial review was run before freezing. It returned **sound
+with fixes** (1 blocker, 8 major) and every finding was triaged:
+
+| Finding | Resolution |
+| --- | --- |
+| Trigger could not express request-side rules (remap/inject dead) | `trigger.phase` required; request/response selector sets enforced (ADR-0003 §1) |
+| Stale-ETag recovery existed only in prose | `refresh_etag` on `retry_backoff`, constrained to 412 |
+| `Disconnect-Redfish -WhatIf` would leak a session | `teardown: true`; no ShouldProcess, deletes in Dispose (ADR-0003 §3) |
+| No rule enforced the `-Session` invariant | `is_session` marker + IR321 (exactly one per non-creating op) |
+| List-vs-get unrepresentable | `list_uri_template` + optional selector + IR332 |
+| `Invoke-RedfishRequest` unrepresentable | `dispatch` + `should_process_when: mutating_method` (ADR-0003 §4) |
+| Placeholders unbound, query params unexpressible | `path_params` + `query_params` + IR324 |
+| Error walker leaked phantom errors from passing branches | traverse failing subschemas only; verified with a bogus-key probe |
+| Tier 1 suite too thin | 20 tests, 15 rule-family cases (was 5 tests) |
+| Tests mutated process-global Console | `Cli.Run(args, TextWriter, TextWriter)`; no global state |
+| Linter accepted ignored draft-07 keywords | `definitions`/`dependencies` now rejected |
+| One bad schema killed the set | per-file schema load with IR001 |
+| Exit-code contract not closed | catch-all at the CLI boundary → 2; non-finite numbers rejected |
+| Cascading false positives | cross-file rules suppressed when the target kind is invalid |
+| POST op listed a quirk that excludes POST | IR325 + removed from `connect-session` |
+| Tier 1 could silently make network calls | `when.kind: replay` is mandatory at tier 1 |
+| Tier 3 scenario targeted a non-existent system | retargeted to `System-1`, verified live |
+| `/redfish/v1` is 308 not 200 | healthcheck targets `/redfish/v1/`; criterion restated |
+| Scenario paths could not assert `@odata`/OEM keys | `jsonQueryPath` allows `@` and `-` |
+| `--json --output` corrupted stdout | progress → stderr; JSON honours `--quiet` |
 
 ## Verification evidence (2026-11-22, workstation `aquak`)
 
-### Toolchain
-
-| Tool | Version |
-| --- | --- |
-| .NET SDK | 10.0.303 (runtimes 8.0.34, 10.0.11) |
-| PowerShell | 7.7.0 |
-| Python | 3.13.1 |
-| Git | 2.53.0 |
-| Docker | **not installed** (see BLOCKERS.md BLK-001) |
-
-### Tier 1
+### Tier 1 — final
 
 ```text
-dotnet build OpenRedfish.sln -c Debug
-  -> Build succeeded. 0 Warning(s) 0 Error(s)
-     OpenRedfish.Core -> net8.0 and net10.0
-
-dotnet run --project tools/OpenRedfish.IrValidator -- --spec-dir spec/ir --schema-dir spec/schemas
-  PASS  operations.ir.yaml   kind=operations  entities=3
-  PASS  quirks.ir.yaml       kind=quirks      entities=3
-  PASS  resources.ir.yaml    kind=resources   entities=3
-  PASS  scenarios.ir.yaml    kind=scenarios   entities=3
-  Summary: 4 documents, 0 errors, 0 warnings
-  RESULT: PASSED
-
-dotnet run --project tests/OpenRedfish.Core.Tests
-  Test run summary: Passed!
-  total: 5, failed: 0, succeeded: 5
+dotnet build OpenRedfish.sln -c Release     -> 0 Warning(s), 0 Error(s)
+                                               Core -> net8.0 AND net10.0
+Validate-IR (strict)                        -> 4/4 PASS, 0 errors, 0 warnings
+                                               resources=10 operations=9 quirks=4 scenarios=8
+xUnit (xunit.v3 / MTP)                      -> 20 passed, 0 failed
 ```
 
-### Tier 2 (native fallback; Docker path authored but not runnable here)
+The suite now proves rejection, not only acceptance: `preserve_oem: false`,
+duplicate `json_path`, OEM projection, unapproved verb, unknown output resource,
+unknown quirk, unknown operation reference, missing fixture, mismatched
+`ir_version`, missing session parameter, missing teardown pairing, missing
+zero-leak assertion, duplicate YAML key, multi-document YAML and non-finite
+numbers each fail with the expected rule id.
+
+### Tier 2 — emulator probe (native fallback; Docker unavailable, BLK-001)
 
 ```text
-pwsh ./build/Start-Emulator.ps1
-  Emulator healthy: http://127.0.0.1:5000/redfish/v1
-
-pwsh ./build/Test-Emulator.ps1
-  /redfish/v1                200
-  RedfishVersion present     True
-  /redfish/v1/SessionService 200
-  /redfish/v1/Systems        200
-  /redfish/v1/Chassis        200
-  /redfish/v1/Managers       200
-  Tier 2 smoke PASSED: RedfishVersion 1.0.0
+GET   /redfish/v1/Systems/System-1    200
+GET   /redfish/v1/Systems             200  (Members@odata.count=7)
+PATCH /redfish/v1/Systems/System-1    200
+GET   /redfish/v1/SessionService      200
+GET   /redfish/v1/SessionService/Sessions  404  -> overlay needed (BLK-002)
+GET   /redfish/v1/Storage             404  -> Swordfish overlay needed
 ```
 
-Note: the emulator answers `/redfish/v1` with a 308 redirect to `/redfish/v1/`
-(upstream Flask routing). `healthcheck.py` targets the canonical trailing-slash
-form so the container healthcheck sees a direct 200.
+The pinned-commit fetch used by the Dockerfile was replayed natively
+(`fetch_exit=0`, HEAD `5f51d8ac…`, `emulator.py` present).
 
-### Dockerfile mechanism (verified without Docker)
+## What Phase 1 authored
 
-The Dockerfile's pinned-commit step was replayed natively in a scratch repository:
+- `spec/ir/resources.ir.yaml` — 10 resources pinned to current DMTF/Swordfish
+  versions (ServiceRoot 1.22.0, Session 1.9.0, ComputerSystem 1.29.0, Chassis
+  1.29.0, Manager 1.25.0, Storage 1.23.0, Volume 1.11.0, SessionService 1.2.0,
+  TaskService 1.3.0, Task 1.7.4). Nested objects are projected as typed leaf
+  fields; OEM is preserved wholesale and never projected.
+- `spec/ir/operations.ir.yaml` — all nine MVP cmdlets with dispatch, listing,
+  placeholder binding, ETag and 202 semantics.
+- `spec/ir/quirks.ir.yaml` — 4 phase-scoped quirks: transient 429/503 backoff,
+  412 ETag refresh, stringly-typed capacity coercion, 401 token refresh.
+- `spec/ir/scenarios.ir.yaml` — 8 scenarios across tiers 1–3.
+- Fixtures: sanitized `service-root.json` and `computer-system.json`.
+- ADR-0003 documenting the trigger/dispatch revision.
 
-```text
-git init; git remote add origin https://github.com/dmtf/Redfish-Interface-Emulator.git
-git fetch --depth 1 origin 5f51d8ac48e46665a2a85242434f125aa7b25172  -> exit 0
-git checkout FETCH_HEAD                                             -> exit 0
-HEAD = 5f51d8ac48e46665a2a85242434f125aa7b25172, emulator.py present
-```
+## Gate 1 decisions to confirm
 
-`docker compose config` and the image build remain unverified until Docker is
-available (BLK-001); CI covers them.
+1. **`teardown` semantics.** `Disconnect-Redfish` has no `-WhatIf`; cleanup is
+   unconditional and also runs from `Dispose()`. The alternative (honouring
+   `-WhatIf` and leaking a session) violates invariant 3.
+2. **IR 0.2.0 additions** — `phase`, `payload`, `refresh_etag`, `teardown`,
+   `list_uri_template`, `path_params`, `dispatch`, `sensitive`, `is_session`.
+3. **`Invoke-RedfishRequest` is declared mutating** (it can PATCH/DELETE) with
+   `should_process_when: mutating_method`, so GET does not prompt.
+4. **Session scenario is Tier 2 with an overlay prerequisite** (BLK-002), because
+   the upstream emulator has no conformant Sessions collection.
 
-## Decisions taken without a human (flagged for Gate 0)
+## Blocked / quarantined
 
-1. **Seed IR scope.** Phase 0 ships only `ServiceRoot`, `Session` and `Task`, plus
-   the three lifecycle operations, to prove the schemas end to end. Phase 1 owns
-   the full MVP set. The validator requires `ServiceRoot` to exist and every lazy
-   link / reference to resolve, so the seed is internally consistent.
-2. **`coerce_type` trigger.** The prompt requires `trigger` on every quirk yet a
-   type coercion is triggered by a payload shape, not an HTTP status. `trigger`
-   therefore accepts a fifth selector, `json_path`, and remains mandatory for all
-   four actions.
-3. **`max_retries` on non-retry quirks.** Required by the prompt, so coercion and
-   header-injection quirks must state `max_retries: 0`. The validator now warns
-   when a `retry_backoff` quirk can never retry.
-4. **Test host.** xunit.v3 + Microsoft.Testing.Platform instead of VSTest; see
-   ADR-0002 §5. Tests run via `dotnet run --project tests/OpenRedfish.Core.Tests`.
-5. **Validator home.** `tools/OpenRedfish.IrValidator` (a .NET tool) with
-   `build/Validate-IR.ps1` as the documented script entry point.
+- BLK-001 Docker unavailable: compose path authored and CI-wired; native path
+  verified. Does not block Phase 2.
+- BLK-002 Emulator lacks Sessions/Storage: overlay planned for Phase 2.
+
+## Next exact step after Gate 1 approval
+
+1. `OpenRedfish.Core`: `IRedfishClientFactory`, `RedfishSession` (sync + async
+   disposal, exactly-once DELETE), `SessionAuthHandler`, `QuirkMiddleware`
+   driven by `quirks.ir.yaml`, `TaskMonitor`.
+2. Generate DTOs from `resources.ir.yaml` with `.Oem`/`.RawJson` preservation.
+3. Add the session-auth overlay so Tier 2 can prove login/teardown and zero leaks.
+4. Reach the ≥90% coverage and zero-leak exit criteria before Phase 3.
 
 ## Environment quirks worth remembering
 
 - **NuGet source:** the machine's global NuGet config has no nuget.org source.
-  The repo-level `NuGet.config` adds it, which is also what makes the net8.0
-  targeting pack available on a .NET-10-only SDK.
-- **pip cache:** `pip install` hangs for many minutes against the 1.5 GB local
-  pip cache on this machine. `--no-cache-dir` completes in seconds; every script
-  and the Dockerfile uses it.
-- **VSTest sandbox:** `dotnet test` with a VSTest testhost fails here with
-  `Win32Exception (5)`; MTP avoids the parent-process handle and named pipe.
-
-## Blocked / quarantined
-
-- BLK-001 (Docker absent): authoring complete, execution deferred to CI or a
-  Docker-capable host. Does not block Phase 1.
-
-## Next exact step after Gate 0 approval
-
-1. Author the remaining MVP resources in `spec/ir/resources.ir.yaml`
-   (`ComputerSystem`, `Chassis`, `Manager`, `Storage`, `Volume`) with lazy links
-   resolving to `ServiceRoot` collections.
-2. Author the remaining six operations (`Get-RedfishSystem`,
-   `Set-RedfishPowerState`, `Set-RedfishBootOrder`, `Get-RedfishChassis`,
-   `Get-RedfishStorage`, `Invoke-RedfishRequest`).
-3. Expand quirks and scenarios, re-run `build/Invoke-Tier1.ps1`, then stop at
-   HITL Gate 1 with the validated contracts.
+  The repo-level `NuGet.config` adds it, which also supplies the net8.0 pack.
+- **pip cache:** `pip install` hangs against the 1.5 GB local cache; every script
+  and the Dockerfile uses `--no-cache-dir`.
+- **VSTest sandbox:** `dotnet test` fails here with `Win32Exception (5)`; MTP is used.
+- **OneDrive:** deleting many scratch directories can block for minutes; `pip-*/`
+  is gitignored instead of fought.
+- **Emulator prefix:** `SessionService` reports `@odata.id: /rest/v1/...`. The
+  overlay must normalize it; the client must not special-case the emulator.

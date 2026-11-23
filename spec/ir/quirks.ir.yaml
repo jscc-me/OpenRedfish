@@ -1,16 +1,18 @@
-# Phase 0 bootstrap quirks.
-# Scope: the three divergences every bring-up encounters. Phase 1 and Phase 4 add
-# vendor-specific rules; the Core must never special-case a vendor in C#.
-ir_version: 0.1.0
+# Phase 1 quirk contracts.
+# Every trigger names the exchange phase it observes. Response-side triggers select
+# on status, message id, header or payload shape; request-side triggers select on
+# URI or request header, which is what makes remap_uri and inject_header usable.
+ir_version: 0.2.0
 kind: quirks
 
 quirks:
   - id: transient-503-retry
     description: >-
       Retries transient back-pressure responses with jittered exponential backoff.
-      The proxy and the emulator both inject 429 and 503 bursts to prove the rule.
+      The chaos proxy and the emulator both inject 429 and 503 bursts to prove it.
     vendor_match: "*"
     trigger:
+      phase: response
       http_status_in: [429, 503]
     action: retry_backoff
     max_retries: 4
@@ -27,14 +29,16 @@ quirks:
 
   - id: stale-etag-precondition-refresh
     description: >-
-      A stale If-Match value returns 412. The middleware re-reads the resource to
-      obtain the current ETag and replays the request exactly once.
+      A stale If-Match value returns 412. The middleware re-reads the resource,
+      replaces If-Match with the current ETag and replays the request exactly once.
     vendor_match: "*"
     trigger:
+      phase: response
       http_status: 412
     action: retry_backoff
     max_retries: 1
     retry_on_methods: [PATCH, PUT]
+    refresh_etag: true
     backoff:
       strategy: fixed
       base_ms: 100
@@ -45,14 +49,36 @@ quirks:
   - id: numeric-string-coercion
     description: >-
       Several BMCs serialize 64-bit counters as JSON strings. CapacityBytes is
-      coerced from string to integer before DTO binding so callers always receive a
-      numeric value.
+      coerced from string to integer before DTO binding so callers always receive
+      a numeric value.
     vendor_match: ["Dell", "HPE", "Lenovo", "Supermicro"]
     trigger:
-      json_path: CapacityBytes
+      phase: response
+      payload:
+        json_path: CapacityBytes
+        observed_type: string
     action: coerce_type
     max_retries: 0
     coerce:
       json_path: CapacityBytes
       from_type: string
       to_type: integer
+
+  - id: session-token-refresh-on-401
+    description: >-
+      A token that expired between two calls returns 401. The middleware refreshes
+      the session token once and replays idempotent requests only.
+    vendor_match: "*"
+    trigger:
+      phase: response
+      http_status: 401
+    action: retry_backoff
+    max_retries: 1
+    retry_on_methods: [GET, PATCH]
+    reauth_on_401: true
+    backoff:
+      strategy: fixed
+      base_ms: 50
+      max_ms: 50
+      jitter: false
+      respect_retry_after: false

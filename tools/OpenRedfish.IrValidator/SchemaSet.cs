@@ -7,7 +7,8 @@ namespace OpenRedfish.IrValidator;
 /// <summary>
 /// Loads every JSON Schema in spec/schemas, resolves the shared common definitions
 /// through an explicit local registry (never the network), and validates both the
-/// schema documents themselves and the IR documents against them.
+/// schema documents themselves and the IR documents against them. A broken schema
+/// is reported on its own line instead of taking the whole set down.
 /// </summary>
 internal sealed class SchemaSet
 {
@@ -19,6 +20,7 @@ internal sealed class SchemaSet
     private readonly Dictionary<string, JsonSchema> _byKind = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonNode> _documents = new(StringComparer.Ordinal);
     private readonly SchemaRegistry _registry = new();
+    private BuildOptions? _buildOptions;
 
     private SchemaSet()
     {
@@ -45,6 +47,10 @@ internal sealed class SchemaSet
             return set;
         }
 
+        // A fresh local registry per load: the process-wide registry cannot be
+        // re-seeded with the same $id, which breaks repeated in-process validation.
+        set._buildOptions = new BuildOptions { SchemaRegistry = set._registry };
+
         try
         {
             var commonText = File.ReadAllText(commonPath);
@@ -52,29 +58,34 @@ internal sealed class SchemaSet
             set._documents[CommonFileName] = commonNode;
 
             var commonUri = new Uri(CanonicalBase + CommonFileName);
-
-            // Always build against a fresh local registry: the process-wide registry
-            // cannot be re-seeded with the same $id, which breaks repeated validation
-            // inside one process (tests, watch mode, a future language server).
-            var buildOptions = new BuildOptions { SchemaRegistry = set._registry };
-            var commonSchema = JsonSchema.FromText(commonText, buildOptions, commonUri);
+            var commonSchema = JsonSchema.FromText(commonText, set._buildOptions, commonUri);
             set._registry.Register(commonUri, commonSchema);
-
-            foreach (var path in Directory.GetFiles(directory, "*.ir.schema.json").OrderBy(p => p, StringComparer.Ordinal))
-            {
-                var fileName = Path.GetFileName(path);
-                var text = File.ReadAllText(path);
-                var node = JsonNode.Parse(text) ?? throw new JsonException($"{fileName} is empty.");
-                set._documents[fileName] = node;
-
-                var uri = new Uri(CanonicalBase + fileName);
-                set._byKind[KindOf(fileName)] = JsonSchema.FromText(text, buildOptions, uri);
-                set._registry.Register(uri, set._byKind[KindOf(fileName)]);
-            }
         }
         catch (Exception ex) when (ex is JsonException or JsonSchemaException or IOException)
         {
-            report.Error("<schemas>", "/", "IR001", $"Failed to load schemas: {ex.Message}");
+            report.Error(CommonFileName, "/", "IR001", $"Common schema failed to load: {ex.Message}");
+            return set;
+        }
+
+        foreach (var path in Directory.GetFiles(directory, "*.ir.schema.json").OrderBy(p => p, StringComparer.Ordinal))
+        {
+            var fileName = Path.GetFileName(path);
+
+            try
+            {
+                var text = File.ReadAllText(path);
+                var node = JsonNode.Parse(text) ?? throw new JsonException("Schema document is empty.");
+                set._documents[fileName] = node;
+
+                var uri = new Uri(CanonicalBase + fileName);
+                var schema = JsonSchema.FromText(text, set._buildOptions, uri);
+                set._registry.Register(uri, schema);
+                set._byKind[KindOf(fileName)] = schema;
+            }
+            catch (Exception ex) when (ex is JsonException or JsonSchemaException or IOException)
+            {
+                report.Error(fileName, "/", "IR001", $"Schema failed to load: {ex.Message}");
+            }
         }
 
         return set;
@@ -102,8 +113,5 @@ internal sealed class SchemaSet
 
     public JsonSchema? ForKind(string kind) => _byKind.GetValueOrDefault(kind);
 
-    public JsonSchema? ForDocument(string kind) => _byKind.GetValueOrDefault(kind);
-
-    private static string KindOf(string fileName) =>
-        fileName[..^".ir.schema.json".Length];
+    private static string KindOf(string fileName) => fileName[..^".ir.schema.json".Length];
 }

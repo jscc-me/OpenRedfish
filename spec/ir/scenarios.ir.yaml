@@ -1,8 +1,7 @@
-# Phase 0 bootstrap scenarios.
-# Scope: one illustrative contract per verification tier. The runner implementations
-# arrive with the Core (Tier 1), the emulator harness (Tier 2) and the chaos proxy
-# (Tier 3). Phase 1 expands the behavioural catalogue behind HITL Gate 1.
-ir_version: 0.1.0
+# Phase 1 behavioural contracts.
+# Tier 1 replays sanitized fixtures with no network access; tier 2 speaks HTTP to the
+# DMTF emulator; tier 3 puts the chaos proxy in front of it.
+ir_version: 0.2.0
 kind: scenarios
 
 scenarios:
@@ -10,70 +9,110 @@ scenarios:
     title: OEM properties survive deserialization unchanged
     description: >-
       A sanitized ServiceRoot capture contains a vendor Oem block. Binding it to a
-      DTO must not drop unknown properties.
+      resource must not drop unknown properties; assertions run against the
+      canonical JSON projection of the bound resource.
     tier: 1
     tags: [tier1, oem, contract]
     given:
-      - kind: fixture
-        path: tests/fixtures/service-root.json
-        description: Sanitized ServiceRoot response captured from a lab BMC.
+      - { kind: fixture, path: tests/fixtures/service-root.json, description: "Sanitized ServiceRoot capture." }
     when:
-      - kind: http_request
-        method: GET
-        uri: /redfish/v1
-        description: Replay the captured payload through the DTO mapper.
+      - { kind: replay, description: "Bind the captured payload through the DTO mapper." }
     then:
-      - kind: json_path
-        path: $.RedfishVersion
-        equals: "1.15.0"
-      - kind: json_path
-        path: $.Oem.Contoso.FirmwareMode
-        equals: "Lab"
-        description: Vendor extensions must be reachable through .Oem.
+      - { kind: json_path, path: $.RedfishVersion, equals: "1.22.0" }
+      - { kind: json_path, path: $.Oem.Contoso.FirmwareMode, equals: Lab, description: "Vendor extensions stay reachable through .Oem." }
+
+  - id: computer-system-leaf-projection
+    title: Nested DMTF objects project onto typed leaf fields
+    description: >-
+      Status, ProcessorSummary and MemorySummary are nested objects in the wire
+      payload but typed leaf fields in the model. The raw document must survive
+      alongside the projection.
+    tier: 1
+    tags: [tier1, dto, contract]
+    given:
+      - { kind: fixture, path: tests/fixtures/computer-system.json, description: "Sanitized ComputerSystem capture." }
+    when:
+      - { kind: replay, description: "Bind the captured payload through the DTO mapper." }
+    then:
+      - { kind: json_path, path: $.Status.State, equals: Enabled }
+      - { kind: json_path, path: $.ProcessorSummary.Count, equals: 2 }
+      - { kind: json_path, path: "$.Boot.BootOrder[0]", equals: "Hdd" }
+      - { kind: json_path, path: $.Oem.Contoso.SystemProfile, exists: true }
 
   - id: session-login-logout-no-leak
     title: Session login and teardown leave no orphaned session
     tier: 2
     tags: [tier2, session, no-leak]
     given:
-      - kind: emulator
-        mockup: Redfish
-        description: DMTF Redfish Interface Emulator with the default mockup.
+      - { kind: emulator, mockup: Redfish, description: "DMTF emulator plus the session-auth overlay. Upstream exposes the SessionService document but not a conformant Sessions collection (POST returns 404), so the overlay is a Phase 2 prerequisite recorded in .agent/STATE.md." }
     when:
-      - kind: operation
-        operation_id: connect-session
-        params:
-          ComputerName: 127.0.0.1:5000
-          SkipCertificateCheck: true
-      - kind: operation
-        operation_id: disconnect-session
-        description: Dispose of the session created above.
+      - { kind: operation, operation_id: connect-session, params: { ComputerName: "127.0.0.1:5000", SkipCertificateCheck: true } }
+      - { kind: operation, operation_id: disconnect-session, description: "Dispose of the session created above." }
     then:
-      - kind: no_leaked_sessions
-      - kind: session_count
-        expected: 0
+      - { kind: no_leaked_sessions }
+      - { kind: session_count, expected: 0 }
+
+  - id: systems-collection-listed
+    title: Omitting the identifier lists the systems collection
+    tier: 2
+    tags: [tier2, traversal, listing]
+    given:
+      - { kind: emulator, mockup: Redfish }
+    when:
+      - { kind: operation, operation_id: get-system, description: "No SystemId: list mode." }
+    then:
+      - { kind: http_status, expected: 200 }
+      - { kind: json_path, path: $.Members@odata.count, exists: true }
+      - { kind: json_path, path: "$.Members[*].@odata.id", exists: true }
+
+  - id: system-get-by-id
+    title: A system can be read by identifier
+    tier: 2
+    tags: [tier2, traversal]
+    given:
+      - { kind: emulator, mockup: Redfish }
+    when:
+      - { kind: operation, operation_id: get-system, params: { SystemId: System-1 } }
+    then:
+      - { kind: http_status, expected: 200 }
+      - { kind: json_path, path: $.Id, equals: System-1 }
+      - { kind: json_path, path: $.PowerState, exists: true }
 
   - id: stale-etag-retries-once
     title: A stale ETag is refreshed and replayed exactly once
     tier: 3
     tags: [tier3, chaos, etag]
     given:
-      - kind: emulator
-        mockup: Redfish
-      - kind: quirk_profile
-        profile: chaos-stale-etag
-        description: Chaos proxy answers the first PATCH with 412 Precondition Failed.
+      - { kind: emulator, mockup: Redfish }
+      - { kind: quirk_profile, profile: chaos-stale-etag, description: "Chaos proxy answers the first PATCH with 412 Precondition Failed." }
     when:
-      - kind: http_request
-        method: PATCH
-        uri: /redfish/v1/Systems/1
-        headers:
-          If-Match: 'W/"stale-etag"'
-          Content-Type: application/json
-        body:
-          AssetTag: openredfish-chaos
+      - { kind: http_request, method: PATCH, uri: /redfish/v1/Systems/System-1, headers: { If-Match: 'W/"stale-etag"', Content-Type: application/json }, body: { AssetTag: openredfish-chaos } }
     then:
-      - kind: http_status
-        expected: 200
-      - kind: elapsed_ms
-        max_ms: 15000
+      - { kind: http_status, expected: 200 }
+      - { kind: elapsed_ms, max_ms: 15000 }
+
+  - id: transient-503-is-retried
+    title: A 503 burst is absorbed by bounded exponential backoff
+    tier: 3
+    tags: [tier3, chaos, retry]
+    given:
+      - { kind: emulator, mockup: Redfish }
+      - { kind: quirk_profile, profile: chaos-503-burst, description: "Chaos proxy answers the first two GETs with 503." }
+    when:
+      - { kind: http_request, method: GET, uri: /redfish/v1/Systems/System-1 }
+    then:
+      - { kind: http_status, expected: 200 }
+      - { kind: elapsed_ms, max_ms: 15000 }
+
+  - id: malformed-capacity-is-coerced
+    title: A stringly-typed capacity is coerced to an integer
+    tier: 3
+    tags: [tier3, chaos, coercion]
+    given:
+      - { kind: emulator, mockup: Swordfish }
+      - { kind: quirk_profile, profile: chaos-malformed-json, description: "Chaos proxy rewrites CapacityBytes as a JSON string." }
+    when:
+      - { kind: http_request, method: GET, uri: /redfish/v1/Storage/1/Volumes/1 }
+    then:
+      - { kind: http_status, expected: 200 }
+      - { kind: json_path, path: $.CapacityBytes, equals: 1099511627776 }

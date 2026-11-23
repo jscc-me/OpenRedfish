@@ -55,6 +55,47 @@ docker compose -f tests/emulator/docker-compose.yml down -v
 
 ---
 
+## BLK-002 — Upstream emulator lacks a conformant Sessions collection and Storage tree
+
+- **Opened:** 2026-11-22
+- **Phase:** 1 (contract authoring; affects Phase 2 Tier 2 execution)
+- **Severity:** Medium (Tier 2 reach is reduced until the overlay exists)
+- **Status:** Open with a planned workaround
+
+### Evidence (live probe against commit `5f51d8ac`)
+
+```text
+GET   /redfish/v1/Systems/System-1            200  (Id=System-1, PowerState=On)
+GET   /redfish/v1/Systems                     200  (Members@odata.count=7)
+PATCH /redfish/v1/Systems/System-1            200
+GET   /redfish/v1/SessionService              200  (@odata.id is /rest/v1/...)
+GET   /redfish/v1/SessionService/Sessions     404  "Attribute Does Not Exist"
+POST  /redfish/v1/SessionService/Sessions     404
+GET   /redfish/v1/Storage                     404
+```
+
+### Root-cause hypothesis
+
+The DMTF emulator emulates a resource tree, not an authentication service. Its
+SessionCollectionAPI expects a client-supplied `Id` and never issues
+`X-Auth-Token`/`Location`; the dynamic mockup registers no Sessions collection.
+The default mockup also has no Storage tree.
+
+### Impact
+
+- `session-login-logout-no-leak` cannot execute on the stock emulator.
+- `Get-RedfishStorage` has no live Tier 2 target until the Swordfish overlay.
+
+### Planned fix (Phase 2)
+
+Add `tests/emulator/overlay/sessions/` (a Flask blueprint registered through the
+existing overlay hook) implementing conformant POST/GET/DELETE semantics with
+`X-Auth-Token`, `Location` and 201, plus a minimal Swordfish storage tray. The IR
+scenario documents the dependency explicitly. This is an overlay, not a mock of
+the client: the Core still speaks HTTP to a real service.
+
+---
+
 ## Resolved findings (kept for future agents)
 
 ### RES-001 — VSTest testhost cannot start under a constrained sandbox

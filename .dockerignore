@@ -1,8 +1,0 @@
-.git
-.github
-.agent
-.emulator
-**/bin
-**/obj
-**/TestResults
-node_modules
