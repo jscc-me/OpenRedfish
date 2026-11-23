@@ -91,6 +91,10 @@ The pinned-commit fetch used by the Dockerfile was replayed natively
 - `spec/ir/scenarios.ir.yaml` — 8 scenarios across tiers 1–3.
 - Fixtures: sanitized `service-root.json` and `computer-system.json`.
 - ADR-0003 documenting the trigger/dispatch revision.
+- `build/Test-Bmc.ps1` + `docs/manual-bmc-validation.md`: a read-only real-BMC
+  contract probe with an opt-in session-lifetime assertion and sanitized capture.
+  Verified against the emulator (anonymous pass; session path correctly fails with
+  404 and exits 1). **Not yet exercised against physical hardware.**
 
 ## Gate 1 decisions to confirm
 

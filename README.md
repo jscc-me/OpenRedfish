@@ -58,6 +58,21 @@ pwsh ./build/Test-Emulator.ps1
 pwsh ./build/Stop-Emulator.ps1
 ```
 
+### Real hardware (lab only)
+
+There is no client yet, so a real BMC validates the contract and supplies fixtures:
+
+```powershell
+pwsh ./build/Test-Bmc.ps1 -ComputerName bmc-lab-01.example.test
+pwsh ./build/Test-Bmc.ps1 -ComputerName 10.0.0.10 -Credential (Get-Credential) `
+    -SkipCertificateCheck -TestSessionLifecycle -CaptureDirectory ./artifacts/bmc-lab-01
+```
+
+The probe is read-only unless `-TestSessionLifecycle` is given, and it creates and
+deletes a real session to prove the zero-orphan invariant. Safety rules, the full
+manual checklist and how findings flow back into `spec/ir/` are in
+[docs/manual-bmc-validation.md](docs/manual-bmc-validation.md).
+
 ## Verification tiers
 
 | Tier | Scope | Entry point |
