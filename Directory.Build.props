@@ -18,6 +18,9 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <Company>OpenRedfish</Company>
     <Product>OpenRedfish</Product>
+    <Copyright>Copyright 2026 The OpenRedfish contributors</Copyright>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <Version>0.1.0-alpha</Version>
     <NeutralLanguage>en-US</NeutralLanguage>
     <RepositoryType>git</RepositoryType>

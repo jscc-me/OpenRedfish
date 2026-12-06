@@ -4,6 +4,8 @@
 - **Current phase:** Phase 2 slice 1 complete (discovery + session bootstrap);
   full Phase 2 (quirk middleware, task monitor, resource operations) remains.
 - **Contract version:** IR `0.3.0`
+- **Publication:** private GitHub repo `jscc-me/OpenRedfish` (`origin/main`);
+  Apache-2.0 `LICENSE` + `NOTICE` trademark disclaimer. Public launch pending.
 - **Next action:** Phase 2 slice 2 — `QuirkMiddleware` (phase-scoped triggers,
   backoff, ETag refresh, 401 re-auth), `TaskMonitor` for 202, and the first
   resource read operation (`Get-RedfishSystem`) on top of the discovery client.

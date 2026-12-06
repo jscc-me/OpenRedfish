@@ -93,3 +93,13 @@ manual checklist and how findings flow back into `spec/ir/` are in
 | 4 | Chaos, Swordfish/PDU/CDU, WAC contract | Not started |
 
 Detailed status and evidence: [.agent/STATE.md](.agent/STATE.md).
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for
+attribution and trademark information.
+
+Redfish and Swordfish are trademarks of the Distributed Management Task Force
+(DMTF) and the Storage Networking Industry Association (SNIA), respectively.
+OpenRedfish is an independent project and is not affiliated with, endorsed by, or
+sponsored by DMTF or SNIA.
