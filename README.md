@@ -3,9 +3,9 @@
 Vendor-neutral, open-source DMTF Redfish and SNIA Swordfish management platform.
 
 - **`OpenRedfish.Core`** — `net8.0;net10.0` client library owning transport, session
-  lifecycle, ETag concurrency, `202 Accepted` task polling, quirk middleware and
-  DTOs. Shared by the PowerShell module and, later, the Windows Admin Center
-  extension (aMode and vMode).
+  lifecycle, capability-aware discovery, ETag concurrency, `202 Accepted` task
+  polling, quirk middleware and DTOs. Shared by the PowerShell module and, later,
+  the Windows Admin Center extension (aMode and vMode).
 - **`OpenRedfish.PowerShell`** — thin PS 7.6+ presentation layer (Phase 3).
 - **`spec/ir/`** — the source of truth. Resources, operations, vendor quirks and
   behavioural scenarios are authored as YAML, validated against JSON Schema
@@ -47,20 +47,21 @@ pwsh ./build/Invoke-Tier1.ps1
 # Validate the IR only
 pwsh ./build/Validate-IR.ps1 -Strict
 
-# Tier 2: emulator + smoke test
+# Tier 2: emulator + session facade + integration tests
+pwsh ./build/Invoke-Tier2.ps1 -StartNative
+
+# Or with Docker (canonical, used by CI):
 docker compose -f tests/emulator/docker-compose.yml up -d --build --wait
 pwsh ./build/Test-Emulator.ps1
+$env:OPENREDFISH_EMULATOR_URI='http://127.0.0.1:5000'
+$env:OPENREDFISH_FACADE_URI='http://127.0.0.1:5001'
+dotnet run --project tests/OpenRedfish.Core.IntegrationTests
 docker compose -f tests/emulator/docker-compose.yml down -v
-
-# No Docker? Same upstream emulator, native process:
-pwsh ./build/Start-Emulator.ps1
-pwsh ./build/Test-Emulator.ps1
-pwsh ./build/Stop-Emulator.ps1
 ```
 
 ### Real hardware (lab only)
 
-There is no client yet, so a real BMC validates the contract and supplies fixtures:
+Until the PowerShell module lands, a real BMC validates the contract and supplies fixtures:
 
 ```powershell
 pwsh ./build/Test-Bmc.ps1 -ComputerName bmc-lab-01.example.test
@@ -78,16 +79,16 @@ manual checklist and how findings flow back into `spec/ir/` are in
 | Tier | Scope | Entry point |
 | --- | --- | --- |
 | 1 | IR schemas + contracts, xUnit against fixtures | `build/Invoke-Tier1.ps1` |
-| 2 | Live DMTF emulator over HTTP | `tests/emulator` + `build/Test-Emulator.ps1` |
+| 2 | Live DMTF emulator over HTTP + session facade | `build/Invoke-Tier2.ps1` |
 | 3 | Chaos proxy: 412 / 429 / 503 / malformed JSON | `tests/chaos-proxy` (Phase 4) |
 
 ## Status
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 0 | Workspace, IR schemas, emulator harness | **Complete — awaiting HITL Gate 0** |
-| 1 | MVP IR authoring | **Complete — awaiting HITL Gate 1** |
-| 2 | `OpenRedfish.Core` | Not started |
+| 0 | Workspace, IR schemas, emulator harness | Complete (Gate 0 approved) |
+| 1 | MVP IR authoring | Complete (Gate 1 approved) |
+| 2 | `OpenRedfish.Core` | **In progress — discovery/session slice complete** |
 | 3 | `OpenRedfish.PowerShell` | Not started |
 | 4 | Chaos, Swordfish/PDU/CDU, WAC contract | Not started |
 

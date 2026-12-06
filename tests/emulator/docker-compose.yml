@@ -25,3 +25,24 @@ services:
       retries: 12
       start_period: 15s
     restart: "no"
+
+  facade:
+    build:
+      context: .
+      dockerfile: facade/Dockerfile
+    image: openredfish/session-facade:local
+    environment:
+      UPSTREAM: "http://emulator:5000"
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "127.0.0.1:${OPENREDFISH_FACADE_PORT:-5001}:5001"
+    depends_on:
+      emulator:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: "no"

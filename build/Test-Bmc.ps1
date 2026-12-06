@@ -266,8 +266,46 @@ finally {
 
 $results | Format-Table Probe, Status, OdataType, Count, ElapsedMs -AutoSize | Out-String -Width 200 | Write-Host
 
+$capabilities = $null
+$serviceLinks = @{}
+
 if ($serviceRoot) {
     Write-Host ("RedfishVersion: {0}  Vendor: {1}  Product: {2}" -f $serviceRoot.RedfishVersion, $serviceRoot.Vendor, $serviceRoot.Product) -ForegroundColor Cyan
+
+    if ($serviceRoot.PSObject.Properties.Name -contains 'ProtocolFeaturesSupported') {
+        $capabilities = $serviceRoot.ProtocolFeaturesSupported
+    }
+
+    foreach ($property in $serviceRoot.PSObject.Properties) {
+        if ($property.Name -like '@*') { continue }
+        if ($property.Name -in @('Oem', 'Links', 'Actions', 'ProtocolFeaturesSupported')) { continue }
+
+        $value = $property.Value
+        if ($value -is [pscustomobject] -and $value.'@odata.id') {
+            $serviceLinks[$property.Name] = $value.'@odata.id'
+        }
+    }
+}
+
+if ($capabilities) {
+    Write-Host ''
+    Write-Host 'Protocol features (ProtocolFeaturesSupported):' -ForegroundColor Cyan
+    $capabilities.PSObject.Properties | ForEach-Object {
+        $value = $_.Value
+        if ($value -is [pscustomobject]) {
+            $value = ($value.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', '
+        }
+
+        [pscustomobject]@{ Feature = $_.Name; Value = $value }
+    } | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+}
+
+if ($serviceLinks.Count -gt 0) {
+    Write-Host 'Advertised top-level services:' -ForegroundColor Cyan
+    $serviceLinks.GetEnumerator() |
+        Sort-Object Name |
+        ForEach-Object { [pscustomobject]@{ Service = $_.Name; Uri = $_.Value } } |
+        Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 }
 
 if ($sessionReport) {
@@ -293,6 +331,8 @@ if ($CaptureDirectory) {
         RedfishVersion = $serviceRoot.RedfishVersion
         Vendor      = $serviceRoot.Vendor
         Product     = $serviceRoot.Product
+        Capabilities = $capabilities
+        ServiceLinks = $serviceLinks
         Probes      = $results
         Session     = $sessionReport
         Failures    = $failures

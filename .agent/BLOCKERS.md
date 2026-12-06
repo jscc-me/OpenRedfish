@@ -60,7 +60,7 @@ docker compose -f tests/emulator/docker-compose.yml down -v
 - **Opened:** 2026-11-22
 - **Phase:** 1 (contract authoring; affects Phase 2 Tier 2 execution)
 - **Severity:** Medium (Tier 2 reach is reduced until the overlay exists)
-- **Status:** Open with a planned workaround
+- **Status:** Mitigated for Tier 2 by the session facade; upstream remains non-conformant
 
 ### Evidence (live probe against commit `5f51d8ac`)
 
@@ -86,13 +86,17 @@ The default mockup also has no Storage tree.
 - `session-login-logout-no-leak` cannot execute on the stock emulator.
 - `Get-RedfishStorage` has no live Tier 2 target until the Swordfish overlay.
 
-### Planned fix (Phase 2)
+### Resolution (Phase 2 slice 1)
 
-Add `tests/emulator/overlay/sessions/` (a Flask blueprint registered through the
-existing overlay hook) implementing conformant POST/GET/DELETE semantics with
-`X-Auth-Token`, `Location` and 201, plus a minimal Swordfish storage tray. The IR
-scenario documents the dependency explicitly. This is an overlay, not a mock of
-the client: the Core still speaks HTTP to a real service.
+`tests/emulator/facade/app.py` is a test-only sidecar that implements conformant
+POST/list/GET/DELETE session semantics with `X-Auth-Token`, `Location` and 201,
+invalidates tokens on delete, proxies every other request to the emulator, and
+normalizes the legacy `/rest/v1` prefix and `TaskService` → `Tasks` alias. Tier 2
+now proves login, discovery and zero-leak teardown over HTTP
+(`build/Invoke-Tier2.ps1`). The Swordfish Storage tree remains a Phase 4 overlay.
+
+The facade is not a client mock: Core still speaks HTTP to a real service. It is
+never shipped in the module.
 
 ---
 
@@ -124,6 +128,18 @@ the client: the Core still speaks HTTP to a real service.
   scratch, not project content. Deletion is left to the operating system.
 - **Prevention:** every pip invocation uses `--no-cache-dir`, and the emulator's
   venv installs into `.emulator/venv` (gitignored) rather than ad-hoc temp dirs.
+
+### RES-005 — Coverage collector cannot write to the OS temp directory
+
+- **Symptom:** `--coverage` failed with
+  `UnauthorizedAccessException: Access to the path '...\Temp\<guid>' is denied`
+  before any test ran.
+- **Root cause:** Microsoft.Testing.Extensions.CodeCoverage creates its workspace
+  under `Path.GetTempPath()`; the Windows build sandbox denies writes to the OS
+  temp root (the same boundary that required tests to use `artifacts/`).
+- **Resolution:** `build/Invoke-Tier1.ps1 -Coverage` redirects `TMP`/`TEMP` to
+  `artifacts/tmp` for the run and restores the originals afterwards. Coverage now
+  runs locally (98.56% on `OpenRedfish.Core`).
 
 ### RES-004 — YamlDotNet object binder returns every plain scalar as a string
 

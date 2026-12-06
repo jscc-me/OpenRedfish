@@ -25,6 +25,24 @@ native path runs the same upstream code with the same lock file; only the proces
 supervision differs. It is not a mock: the tests still speak HTTP to a real Flask
 service, including session login and teardown.
 
+## Session facade (test-only)
+
+The upstream emulator emulates a resource tree, not authentication: its Sessions
+collection returns 404 and it never issues `X-Auth-Token`. `facade/app.py` is a
+sidecar that adds conformant session semantics (201 + token + Location, list,
+DELETE with token invalidation) and proxies everything else to the emulator. It
+also normalizes the emulator's `/rest/v1` prefixes and its legacy `TaskService`
+link to the DMTF `Tasks` property.
+
+It is test infrastructure only: no credential verification, in-memory state,
+loopback-bound in compose, no TLS. Tier 2 runs against it on port 5001.
+
+```text
+docker compose -f tests/emulator/docker-compose.yml up -d --build --wait
+# or natively:
+pwsh ./build/Start-Emulator.ps1 -WithFacade
+```
+
 ## Overlays
 
 See `overlay/README.md`. Swordfish, PDU and CDU mockups arrive in Phase 4, after

@@ -1,136 +1,94 @@
 # OpenRedfish — Agent State
 
-- **Last updated:** 2026-11-22
-- **Current phase:** Phase 1 complete — awaiting **HITL Gate 1** approval
-- **Contract version:** IR `0.2.0` (Phase 0 shipped 0.1.0; no implementation consumed it)
-- **Next action:** on approval, start Phase 2 (`OpenRedfish.Core`: transport, session
-  lifecycle, quirk middleware, task monitor, DTO generation) and stop before Phase 3.
+- **Last updated:** 2026-12-06
+- **Current phase:** Phase 2 slice 1 complete (discovery + session bootstrap);
+  full Phase 2 (quirk middleware, task monitor, resource operations) remains.
+- **Contract version:** IR `0.3.0`
+- **Next action:** Phase 2 slice 2 — `QuirkMiddleware` (phase-scoped triggers,
+  backoff, ETag refresh, 401 re-auth), `TaskMonitor` for 202, and the first
+  resource read operation (`Get-RedfishSystem`) on top of the discovery client.
 
 ## Phase status
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 0 | Workspace, IR schemas, emulator harness | Complete (Gate 0 approved 2026-11-22) |
-| 1 | MVP IR authoring | Complete — awaiting Gate 1 |
-| 2 | `OpenRedfish.Core` | Not started |
+| 0 | Workspace, IR schemas, emulator harness | Complete |
+| 1 | MVP IR authoring | Complete |
+| 2 | `OpenRedfish.Core` | In progress — slice 1 (discovery/session) complete |
 | 3 | `OpenRedfish.PowerShell` | Not started |
 | 4 | Chaos, Swordfish/PDU/CDU, WAC contract | Not started |
 
-## Gate 0 review outcome
+## Slice 1 delivered
 
-An independent adversarial review was run before freezing. It returned **sound
-with fixes** (1 blocker, 8 major) and every finding was triaged:
+- **IR 0.3.0:** `discovery` block, 19 `ProtocolFeaturesSupported` leaves,
+  `Links.Sessions` / `Links.ManagerProvidingService`, the
+  `Get-RedfishServiceRoot` operation (10th MVP operation), 3 new scenarios
+  (capabilities, absent services, emulator discovery), minimal fixture.
+- **Validator:** IR335 (discovery only on ServiceRoot), IR336 (service-root
+  operation shape); 69 Tier 1 tests.
+- **Core:** `IRedfishClientFactory`, `IRedfishClient`, `IRedfishSession`,
+  `RedfishClient`, `RedfishSession`, `RedfishConnectionOptions`,
+  `RedfishServiceDescription`, `ServiceRoot`, `RedfishServiceCapabilities`,
+  `RedfishUri`, `ServiceRootMapper`, typed exceptions.
+- **Discovery semantics:** version + parsed `Version`, 19 nullable capability
+  flags with `IsAdvertised`, 8 typed links, same-origin `ServiceLinks` map
+  (including unmodelled services), cross-origin `ExternalServiceLinks`, OEM and
+  raw JSON preserved, tolerant mapping.
+- **Session semantics:** POST sessions with token/Location capture (with body
+  fallbacks), same-origin token injection only, cross-origin session URI
+  rejection, exactly-once DELETE with 5 s budget, idempotent disposal.
+- **Tier 2:** test-only session facade (Flask) + integration test project
+  (5 tests) + `build/Invoke-Tier2.ps1`; native and Docker paths.
+- **Tooling:** 90% coverage gate (Core at 98.56%), CI Tier 1 coverage upload and
+  Tier 2 facade/integration job, real-BMC probe reports capabilities and links.
 
-| Finding | Resolution |
-| --- | --- |
-| Trigger could not express request-side rules (remap/inject dead) | `trigger.phase` required; request/response selector sets enforced (ADR-0003 §1) |
-| Stale-ETag recovery existed only in prose | `refresh_etag` on `retry_backoff`, constrained to 412 |
-| `Disconnect-Redfish -WhatIf` would leak a session | `teardown: true`; no ShouldProcess, deletes in Dispose (ADR-0003 §3) |
-| No rule enforced the `-Session` invariant | `is_session` marker + IR321 (exactly one per non-creating op) |
-| List-vs-get unrepresentable | `list_uri_template` + optional selector + IR332 |
-| `Invoke-RedfishRequest` unrepresentable | `dispatch` + `should_process_when: mutating_method` (ADR-0003 §4) |
-| Placeholders unbound, query params unexpressible | `path_params` + `query_params` + IR324 |
-| Error walker leaked phantom errors from passing branches | traverse failing subschemas only; verified with a bogus-key probe |
-| Tier 1 suite too thin | 20 tests, 15 rule-family cases (was 5 tests) |
-| Tests mutated process-global Console | `Cli.Run(args, TextWriter, TextWriter)`; no global state |
-| Linter accepted ignored draft-07 keywords | `definitions`/`dependencies` now rejected |
-| One bad schema killed the set | per-file schema load with IR001 |
-| Exit-code contract not closed | catch-all at the CLI boundary → 2; non-finite numbers rejected |
-| Cascading false positives | cross-file rules suppressed when the target kind is invalid |
-| POST op listed a quirk that excludes POST | IR325 + removed from `connect-session` |
-| Tier 1 could silently make network calls | `when.kind: replay` is mandatory at tier 1 |
-| Tier 3 scenario targeted a non-existent system | retargeted to `System-1`, verified live |
-| `/redfish/v1` is 308 not 200 | healthcheck targets `/redfish/v1/`; criterion restated |
-| Scenario paths could not assert `@odata`/OEM keys | `jsonQueryPath` allows `@` and `-` |
-| `--json --output` corrupted stdout | progress → stderr; JSON honours `--quiet` |
-
-## Verification evidence (2026-11-22, workstation `aquak`)
-
-### Tier 1 — final
+## Verification evidence (2026-12-06)
 
 ```text
-dotnet build OpenRedfish.sln -c Release     -> 0 Warning(s), 0 Error(s)
-                                               Core -> net8.0 AND net10.0
-Validate-IR (strict)                        -> 4/4 PASS, 0 errors, 0 warnings
-                                               resources=10 operations=9 quirks=4 scenarios=8
-xUnit (xunit.v3 / MTP)                      -> 20 passed, 0 failed
+Tier 1 (Release, coverage)
+  build                   0 warnings, 0 errors (net8.0 + net10.0)
+  Validate-IR --strict    4/4 PASS (operations=10, quirks=4, resources=10, scenarios=11)
+  xUnit                   69 passed, 0 failed
+  coverage                OpenRedfish.Core 98.56% (gate 90%)
+
+Tier 2 (native emulator + facade)
+  emulator smoke          /redfish/v1 + collections 200
+  integration             5 passed, 0 failed
+  zero-leak               observer session proves target session is gone
 ```
 
-The suite now proves rejection, not only acceptance: `preserve_oem: false`,
-duplicate `json_path`, OEM projection, unapproved verb, unknown output resource,
-unknown quirk, unknown operation reference, missing fixture, mismatched
-`ir_version`, missing session parameter, missing teardown pairing, missing
-zero-leak assertion, duplicate YAML key, multi-document YAML and non-finite
-numbers each fail with the expected rule id.
+## Design decisions in this slice
 
-### Tier 2 — emulator probe (native fallback; Docker unavailable, BLK-001)
+1. **Two capability channels** — service presence from links, protocol features
+   from `ProtocolFeaturesSupported`; never synthesize a URI (ADR-0004).
+2. **Typed + discovered links** — 8 typed properties plus `ServiceLinks` for every
+   same-origin top-level `@odata.id`; unmodelled services need no resource stubs.
+3. **Nullable capabilities** — `null` not advertised, `false` explicitly
+   unsupported; `IsAdvertised` distinguishes absence.
+4. **Cross-origin quarantine** — external links are visible but never followed and
+   never receive the token.
+5. **Tolerant mapping** — missing fields/capabilities do not throw; raw JSON is
+   preserved.
+6. **Session owns client** — exactly-once teardown, bounded DELETE; `DisposalError`
+   records server failures instead of hiding them.
+7. **Facade is test-only** — upstream emulator has no Sessions collection
+   (BLK-002); the facade is never shipped.
+8. **No quirk middleware yet** — single-attempt requests, typed errors; the
+   executor is the seam for slice 2.
 
-```text
-GET   /redfish/v1/Systems/System-1    200
-GET   /redfish/v1/Systems             200  (Members@odata.count=7)
-PATCH /redfish/v1/Systems/System-1    200
-GET   /redfish/v1/SessionService      200
-GET   /redfish/v1/SessionService/Sessions  404  -> overlay needed (BLK-002)
-GET   /redfish/v1/Storage             404  -> Swordfish overlay needed
-```
+## Known gaps / next
 
-The pinned-commit fetch used by the Dockerfile was replayed natively
-(`fetch_exit=0`, HEAD `5f51d8ac…`, `emulator.py` present).
+- Quirk middleware and retries (429/503/412/401) are not wired yet.
+- `TaskMonitor` and `202 Accepted` handling are not implemented.
+- Only ServiceRoot is mapped; resource DTO generation/reads are next.
+- PowerShell module (Phase 3) and Pester suites do not exist yet.
+- Tier 3 chaos proxy is Phase 4; the three Tier 3 scenarios are contracts only.
+- Docker path is CI-verified only (BLK-001).
 
-## What Phase 1 authored
+## Environment quirks
 
-- `spec/ir/resources.ir.yaml` — 10 resources pinned to current DMTF/Swordfish
-  versions (ServiceRoot 1.22.0, Session 1.9.0, ComputerSystem 1.29.0, Chassis
-  1.29.0, Manager 1.25.0, Storage 1.23.0, Volume 1.11.0, SessionService 1.2.0,
-  TaskService 1.3.0, Task 1.7.4). Nested objects are projected as typed leaf
-  fields; OEM is preserved wholesale and never projected.
-- `spec/ir/operations.ir.yaml` — all nine MVP cmdlets with dispatch, listing,
-  placeholder binding, ETag and 202 semantics.
-- `spec/ir/quirks.ir.yaml` — 4 phase-scoped quirks: transient 429/503 backoff,
-  412 ETag refresh, stringly-typed capacity coercion, 401 token refresh.
-- `spec/ir/scenarios.ir.yaml` — 8 scenarios across tiers 1–3.
-- Fixtures: sanitized `service-root.json` and `computer-system.json`.
-- ADR-0003 documenting the trigger/dispatch revision.
-- `build/Test-Bmc.ps1` + `docs/manual-bmc-validation.md`: a read-only real-BMC
-  contract probe with an opt-in session-lifetime assertion and sanitized capture.
-  Verified against the emulator (anonymous pass; session path correctly fails with
-  404 and exits 1). **Not yet exercised against physical hardware.**
-
-## Gate 1 decisions to confirm
-
-1. **`teardown` semantics.** `Disconnect-Redfish` has no `-WhatIf`; cleanup is
-   unconditional and also runs from `Dispose()`. The alternative (honouring
-   `-WhatIf` and leaking a session) violates invariant 3.
-2. **IR 0.2.0 additions** — `phase`, `payload`, `refresh_etag`, `teardown`,
-   `list_uri_template`, `path_params`, `dispatch`, `sensitive`, `is_session`.
-3. **`Invoke-RedfishRequest` is declared mutating** (it can PATCH/DELETE) with
-   `should_process_when: mutating_method`, so GET does not prompt.
-4. **Session scenario is Tier 2 with an overlay prerequisite** (BLK-002), because
-   the upstream emulator has no conformant Sessions collection.
-
-## Blocked / quarantined
-
-- BLK-001 Docker unavailable: compose path authored and CI-wired; native path
-  verified. Does not block Phase 2.
-- BLK-002 Emulator lacks Sessions/Storage: overlay planned for Phase 2.
-
-## Next exact step after Gate 1 approval
-
-1. `OpenRedfish.Core`: `IRedfishClientFactory`, `RedfishSession` (sync + async
-   disposal, exactly-once DELETE), `SessionAuthHandler`, `QuirkMiddleware`
-   driven by `quirks.ir.yaml`, `TaskMonitor`.
-2. Generate DTOs from `resources.ir.yaml` with `.Oem`/`.RawJson` preservation.
-3. Add the session-auth overlay so Tier 2 can prove login/teardown and zero leaks.
-4. Reach the ≥90% coverage and zero-leak exit criteria before Phase 3.
-
-## Environment quirks worth remembering
-
-- **NuGet source:** the machine's global NuGet config has no nuget.org source.
-  The repo-level `NuGet.config` adds it, which also supplies the net8.0 pack.
-- **pip cache:** `pip install` hangs against the 1.5 GB local cache; every script
-  and the Dockerfile uses `--no-cache-dir`.
-- **VSTest sandbox:** `dotnet test` fails here with `Win32Exception (5)`; MTP is used.
-- **OneDrive:** deleting many scratch directories can block for minutes; `pip-*/`
-  is gitignored instead of fought.
-- **Emulator prefix:** `SessionService` reports `@odata.id: /rest/v1/...`. The
-  overlay must normalize it; the client must not special-case the emulator.
+- NuGet: repo `NuGet.config` adds nuget.org (global config has none).
+- pip: always `--no-cache-dir` (local cache hangs).
+- VSTest: unusable in this sandbox; MTP is the test host.
+- Coverage: redirect `TMP`/`TEMP` into `artifacts/tmp` (RES-005).
+- OneDrive: avoid bulk deletes of scratch directories.

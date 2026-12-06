@@ -17,7 +17,11 @@ param(
 
     [string] $Ref = '5f51d8ac48e46665a2a85242434f125aa7b25172',
 
-    [switch] $Force
+    [switch] $Force,
+
+    [switch] $WithFacade,
+
+    [int] $FacadePort = 5001
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +33,9 @@ $venvRoot = Join-Path $emulatorRoot 'venv'
 $pidFile = Join-Path $emulatorRoot 'emulator.pid'
 $logFile = Join-Path $emulatorRoot 'emulator.log'
 $errorLogFile = Join-Path $emulatorRoot 'emulator.err.log'
+$facadePidFile = Join-Path $emulatorRoot 'facade.pid'
+$facadeLogFile = Join-Path $emulatorRoot 'facade.log'
+$facadeErrorLogFile = Join-Path $emulatorRoot 'facade.err.log'
 $lockFile = Join-Path $repoRoot 'tests/emulator/requirements.lock.txt'
 
 New-Item -ItemType Directory -Force -Path $emulatorRoot | Out-Null
@@ -100,3 +107,47 @@ if (-not $healthy) {
 }
 
 Write-Host "Emulator healthy: http://127.0.0.1:$Port/redfish/v1 (PID $($process.Id))" -ForegroundColor Green
+
+if ($WithFacade) {
+    if (Test-Path $facadePidFile) {
+        $existingFacade = Get-Content $facadePidFile -ErrorAction SilentlyContinue
+        if ($existingFacade -and (Get-Process -Id $existingFacade -ErrorAction SilentlyContinue)) {
+            Write-Host "Session facade already running (PID $existingFacade)." -ForegroundColor Yellow
+            exit 0
+        }
+
+        Remove-Item $facadePidFile -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host "Starting session facade on port $FacadePort ..." -ForegroundColor Cyan
+    $facade = Start-Process -FilePath $python         -ArgumentList @('facade/app.py', '--port', $FacadePort, '--upstream', "http://127.0.0.1:$Port")         -WorkingDirectory (Join-Path $repoRoot 'tests/emulator')         -RedirectStandardOutput $facadeLogFile         -RedirectStandardError $facadeErrorLogFile         -PassThru -WindowStyle Hidden
+
+    Set-Content -Path $facadePidFile -Value $facade.Id
+
+    $facadeDeadline = (Get-Date).AddSeconds(30)
+    $facadeHealthy = $false
+    while ((Get-Date) -lt $facadeDeadline) {
+        Start-Sleep -Milliseconds 500
+        if ($facade.HasExited) { break }
+
+        try {
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$FacadePort/health" -TimeoutSec 3 -SkipHttpErrorCheck -UseBasicParsing
+            if ([int] $response.StatusCode -eq 200) {
+                $facadeHealthy = $true
+                break
+            }
+        }
+        catch {
+            # Keep polling until the deadline.
+        }
+    }
+
+    if (-not $facadeHealthy) {
+        Write-Host "Session facade did not become healthy. Logs: $facadeLogFile / $facadeErrorLogFile" -ForegroundColor Red
+        Get-Content $facadeLogFile -Tail 30 -ErrorAction SilentlyContinue | Write-Host
+        Get-Content $facadeErrorLogFile -Tail 30 -ErrorAction SilentlyContinue | Write-Host
+        exit 1
+    }
+
+    Write-Host "Session facade healthy: http://127.0.0.1:$FacadePort (PID $($facade.Id))" -ForegroundColor Green
+}

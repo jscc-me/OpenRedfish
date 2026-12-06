@@ -86,6 +86,9 @@
           "items": {
             "$ref": "#/$defs/lazyLink"
           }
+        },
+        "discovery": {
+          "$ref": "#/$defs/discovery"
         }
       }
     },
@@ -289,6 +292,19 @@
         },
         "description": {
           "$ref": "common.schema.json#/$defs/description"
+        }
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "description": "Opt-in discovery behaviour. A resource that declares it exposes a typed ServiceLinks map containing every same-origin top-level @odata.id property, including services that have no typed resource. Unmodelled links are never discarded and never synthesized.",
+      "additionalProperties": false,
+      "required": [
+        "preserve_unmodelled_links"
+      ],
+      "properties": {
+        "preserve_unmodelled_links": {
+          "const": true
         }
       }
     }

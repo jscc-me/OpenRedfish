@@ -19,6 +19,12 @@ internal sealed class ResourceDef
     [JsonPropertyName("preserve_oem")] public bool PreserveOem { get; set; }
     [JsonPropertyName("fields")] public List<FieldDef> Fields { get; set; } = [];
     [JsonPropertyName("lazy_links")] public List<LazyLinkDef> LazyLinks { get; set; } = [];
+    [JsonPropertyName("discovery")] public DiscoveryDef? Discovery { get; set; }
+}
+
+internal sealed class DiscoveryDef
+{
+    [JsonPropertyName("preserve_unmodelled_links")] public bool PreserveUnmodelledLinks { get; set; }
 }
 
 internal sealed class FieldDef

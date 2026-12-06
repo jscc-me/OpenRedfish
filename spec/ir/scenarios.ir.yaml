@@ -1,7 +1,7 @@
 # Phase 1 behavioural contracts.
 # Tier 1 replays sanitized fixtures with no network access; tier 2 speaks HTTP to the
 # DMTF emulator; tier 3 puts the chaos proxy in front of it.
-ir_version: 0.2.0
+ir_version: 0.3.0
 kind: scenarios
 
 scenarios:
@@ -20,6 +20,41 @@ scenarios:
     then:
       - { kind: json_path, path: $.RedfishVersion, equals: "1.22.0" }
       - { kind: json_path, path: $.Oem.Contoso.FirmwareMode, equals: Lab, description: "Vendor extensions stay reachable through .Oem." }
+
+  - id: service-root-capabilities-and-discovery
+    title: Capabilities and advertised services are discoverable
+    description: >-
+      The root declares protocol features and links. Assertions evaluate the
+      preserved raw document, so unmodelled services such as Registries remain
+      visible even though no typed resource exists for them.
+    tier: 1
+    tags: [tier1, discovery, capabilities]
+    given:
+      - { kind: fixture, path: tests/fixtures/service-root.json }
+    when:
+      - { kind: replay }
+    then:
+      - { kind: json_path, path: $.RedfishVersion, equals: "1.22.0" }
+      - { kind: json_path, path: "$.ProtocolFeaturesSupported.SelectQuery", equals: true }
+      - { kind: json_path, path: "$.ProtocolFeaturesSupported.ExpandQuery.MaxLevels", equals: 3 }
+      - { kind: json_path, path: "$.Systems.@odata.id", equals: "/redfish/v1/Systems" }
+      - { kind: json_path, path: "$.Registries.@odata.id", exists: true }
+      - { kind: json_path, path: "$.Links.ManagerProvidingService.@odata.id", exists: true }
+
+  - id: service-root-absent-services-are-absent
+    title: Services the target does not expose are absent, not invented
+    description: >-
+      A minimal root exposes only what it has. No client may synthesize a Storage
+      or Sessions collection URI that the target did not advertise.
+    tier: 1
+    tags: [tier1, discovery, absence]
+    given:
+      - { kind: fixture, path: tests/fixtures/service-root-minimal.json }
+    when:
+      - { kind: replay }
+    then:
+      - { kind: json_path, path: "$.Storage.@odata.id", exists: false }
+      - { kind: json_path, path: "$.Links.Sessions.@odata.id", exists: false }
 
   - id: computer-system-leaf-projection
     title: Nested DMTF objects project onto typed leaf fields
@@ -44,13 +79,30 @@ scenarios:
     tier: 2
     tags: [tier2, session, no-leak]
     given:
-      - { kind: emulator, mockup: Redfish, description: "DMTF emulator plus the session-auth overlay. Upstream exposes the SessionService document but not a conformant Sessions collection (POST returns 404), so the overlay is a Phase 2 prerequisite recorded in .agent/STATE.md." }
+      - { kind: emulator, mockup: Redfish, base_url: "http://127.0.0.1:5001", description: "DMTF emulator behind the test-only session facade (port 5001); upstream has no conformant Sessions collection (BLK-002)." }
     when:
       - { kind: operation, operation_id: connect-session, params: { ComputerName: "127.0.0.1:5000", SkipCertificateCheck: true } }
       - { kind: operation, operation_id: disconnect-session, description: "Dispose of the session created above." }
     then:
       - { kind: no_leaked_sessions }
       - { kind: session_count, expected: 0 }
+
+  - id: service-root-discovered-from-emulator
+    title: The emulator root is discovered with its advertised links
+    description: >-
+      Exercises the Core discovery path against a live service. The emulator omits
+      ProtocolFeaturesSupported and Vendor/Product, so the mapper must tolerate
+      absence and still expose the Systems link.
+    tier: 2
+    tags: [tier2, discovery]
+    given:
+      - { kind: emulator, mockup: Redfish }
+    when:
+      - { kind: operation, operation_id: get-service-root }
+    then:
+      - { kind: http_status, expected: 200 }
+      - { kind: json_path, path: "$.RedfishVersion", exists: true }
+      - { kind: json_path, path: "$.Systems.@odata.id", exists: true }
 
   - id: systems-collection-listed
     title: Omitting the identifier lists the systems collection

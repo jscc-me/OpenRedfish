@@ -4,8 +4,8 @@ This is the human-in-the-loop playbook for checking OpenRedfish against physical
 hardware. It is deliberately separate from CI: the emulator proves protocol
 mechanics, a real BMC proves that the *contract* matches vendor reality.
 
-> **Status.** Today the repository contains contracts and tooling, not a client.
-> Phase 2 delivers `OpenRedfish.Core`, Phase 3 delivers the cmdlets. Until then,
+> **Status.** Today the repository contains contracts, tooling, and the Core
+> discovery/session client; the PowerShell cmdlets arrive in Phase 3. Until then,
 > a real BMC is used to validate the IR and to harvest fixtures and quirks. The
 > cmdlet checklist at the end becomes usable after Phase 3.
 
@@ -52,6 +52,17 @@ curl -sk https://$BMC/redfish/v1/Systems | jq '.Members[]."@odata.id"'
 Record: does `RedfishVersion` match the features you need? Does
 `Systems/1`'s `@odata.type` carry a version older than the IR pin? **Missing
 properties are quirk candidates, not reasons to edit C#.**
+
+Also capture the two capability channels:
+
+1. **Protocol features** — `ProtocolFeaturesSupported` (`SelectQuery`,
+   `FilterQuery`, `ExpandQuery`, `DeepOperations`, ...). Absent means the BMC
+   predates v1.3.0 or does not implement the block; do not assume `$expand` works.
+2. **Advertised services** — every top-level `{ "@odata.id": ... }` property.
+   Compare it with `spec/ir/resources.ir.yaml`: unmodelled services such as
+   `Registries`, `EventService` or `UpdateService` are expected and are preserved
+   in the discovered link map; they are not IR gaps. A **missing** service that
+   the vendor documentation claims exists is a real finding.
 
 ### 3.2 Session lifecycle — the zero-orphan invariant
 
@@ -149,6 +160,8 @@ Do not let OpenRedfish be the only opinion about a BMC:
 | --- | --- |
 | Vendor / model / firmware | Contoso R760 / BIOS 2.4.1 / BMC 6.10 |
 | RedfishVersion | 1.22.0 |
+| ProtocolFeaturesSupported | Select/Filter/Expand/Deep flags as reported |
+| Advertised top-level services | Systems, Chassis, Managers, AccountService, Registries, ... |
 | Session auth | yes (201 + token + Location) |
 | Session DELETE | 204, token invalidated |
 | Basic auth | disabled |

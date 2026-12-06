@@ -2,7 +2,7 @@
 # Every trigger names the exchange phase it observes. Response-side triggers select
 # on status, message id, header or payload shape; request-side triggers select on
 # URI or request header, which is what makes remap_uri and inject_header usable.
-ir_version: 0.2.0
+ir_version: 0.3.0
 kind: quirks
 
 quirks:

@@ -1,0 +1,6 @@
+{
+  "@odata.id": "/redfish/v1/",
+  "Id": "RootService",
+  "Name": "Minimal Root Service",
+  "RedfishVersion": "1.0.0"
+}

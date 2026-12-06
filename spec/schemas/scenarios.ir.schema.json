@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://open-redfish.dev/schemas/scenarios.ir.schema.json",
   "title": "OpenRedfish scenarios IR",
-  "description": "Language-agnostic BDD contracts. Tier 1 replays fixtures without any network call; tier 2 speaks to the emulator; tier 3 exercises the chaos proxy. The same document drives xUnit and Pester.",
+  "description": "Language-agnostic BDD contracts. Tier 1 replays fixtures without any network call; tier 2 speaks to the emulator; tier 3 exercises the chaos proxy. Tier 1 assertions evaluate the preserved raw document (RawJson), so wire paths such as Status.State remain valid even when the typed DTO flattens them. The same document drives xUnit and Pester.",
   "type": "object",
   "required": [
     "ir_version",

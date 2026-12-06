@@ -14,4 +14,8 @@
     <Description>Vendor-neutral Redfish and Swordfish client core shared by PowerShell and Windows Admin Center surfaces.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenRedfish.Core.Tests" />
+  </ItemGroup>
+
 </Project>

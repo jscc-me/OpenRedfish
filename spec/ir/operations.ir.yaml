@@ -1,7 +1,7 @@
 # Phase 1 MVP operation contracts (the nine cmdlets of the MVP).
 # One operation = one cmdlet. List-vs-get is expressed with list_uri_template,
 # placeholder binding with path_params, and parameter-driven dispatch with dispatch.
-ir_version: 0.2.0
+ir_version: 0.3.0
 kind: operations
 
 operations:
@@ -211,6 +211,27 @@ operations:
     input_params:
       - { name: SystemId, type: string, required: true, position: 0, from_pipeline: true, description: "System whose boot order should change." }
       - { name: BootOrder, type: "string[]", required: true, position: 1, description: "Ordered list of boot device identifiers applied at next boot." }
+      - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
+
+  - id: get-service-root
+    ps_cmdlet: Get-RedfishServiceRoot
+    summary: Read the service root with its capabilities and advertised services.
+    description: >-
+      Returns the typed ServiceRoot, including the ProtocolFeaturesSupported flags,
+      the declared links, and the discovered map of every same-origin top-level
+      service link the target advertises.
+    http_method: GET
+    uri_template: /redfish/v1
+    is_mutating: false
+    teardown: false
+    requires_etag: false
+    is_async_202: false
+    supports_should_process: false
+    output_resource: ServiceRoot
+    output_cardinality: single
+    related_quirks:
+      - transient-503-retry
+    input_params:
       - { name: Session, type: pscustomobject, required: false, is_session: true, description: "Target session; defaults to the implicit session." }
 
   - id: invoke-request

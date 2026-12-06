@@ -7,6 +7,35 @@
   "UUID": "92384634-2938-2342-8820-489239905423",
   "Vendor": "Contoso",
   "Product": "Contoso BMC",
+  "ProtocolFeaturesSupported": {
+    "ExpandQuery": {
+      "ExpandAll": true,
+      "Levels": true,
+      "Links": true,
+      "MaxLevels": 3,
+      "NoLinks": false
+    },
+    "FilterQuery": true,
+    "SelectQuery": true,
+    "OnlyMemberQuery": true,
+    "ExcerptQuery": false,
+    "TopSkipQuery": true,
+    "DeepOperations": {
+      "DeepPATCH": false,
+      "DeepPOST": true,
+      "MaxLevels": 2
+    }
+  },
+  "Systems": { "@odata.id": "/redfish/v1/Systems" },
+  "Chassis": { "@odata.id": "/redfish/v1/Chassis" },
+  "Managers": { "@odata.id": "/redfish/v1/Managers" },
+  "SessionService": { "@odata.id": "/redfish/v1/SessionService" },
+  "Tasks": { "@odata.id": "/redfish/v1/TaskService" },
+  "Registries": { "@odata.id": "/redfish/v1/Registries" },
+  "Links": {
+    "Sessions": { "@odata.id": "/redfish/v1/SessionService/Sessions" },
+    "ManagerProvidingService": { "@odata.id": "/redfish/v1/Managers/BMC" }
+  },
   "Oem": {
     "Contoso": {
       "FirmwareMode": "Lab",

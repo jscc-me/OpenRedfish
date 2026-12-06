@@ -4,7 +4,7 @@
 # (Status.State) so the DTO surface stays strongly typed without duplicating raw
 # objects. Nothing may project out of Oem: the whole OEM payload is preserved and
 # exposed as .Oem.
-ir_version: 0.2.0
+ir_version: 0.3.0
 kind: resources
 
 resources:
@@ -17,6 +17,8 @@ resources:
     uri_template: /redfish/v1
     is_singleton: true
     preserve_oem: true
+    discovery:
+      preserve_unmodelled_links: true
     fields:
       - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: "Identifier of the root service document." }
       - { name: Name, json_path: Name, type: string, read_only: true, required: true, nullable: true, description: "Human-readable name of the root service." }
@@ -24,6 +26,25 @@ resources:
       - { name: UUID, json_path: UUID, type: string, read_only: true, nullable: true, format: uuid, description: "Globally unique identifier of the Redfish service instance." }
       - { name: Vendor, json_path: Vendor, type: string, read_only: true, nullable: true, description: "Vendor of the Redfish service implementation." }
       - { name: Product, json_path: Product, type: string, read_only: true, nullable: true, description: "Product name reported by the vendor." }
+      - { name: AliasSupported, json_path: ProtocolFeaturesSupported.Alias, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Alias query parameter." }
+      - { name: ClientContextQuerySupported, json_path: ProtocolFeaturesSupported.ClientContextQuery, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the ClientContext query parameter." }
+      - { name: DeepPatchSupported, json_path: ProtocolFeaturesSupported.DeepOperations.DeepPATCH, type: boolean, read_only: true, nullable: true, description: "Whether the service supports deep PATCH operations." }
+      - { name: DeepPostSupported, json_path: ProtocolFeaturesSupported.DeepOperations.DeepPOST, type: boolean, read_only: true, nullable: true, description: "Whether the service supports deep POST operations." }
+      - { name: DeepMaxLevels, json_path: ProtocolFeaturesSupported.DeepOperations.MaxLevels, type: integer, read_only: true, nullable: true, description: "Maximum depth the service supports for deep operations." }
+      - { name: ExcerptQuerySupported, json_path: ProtocolFeaturesSupported.ExcerptQuery, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Excerpt query parameter." }
+      - { name: ExpandAllSupported, json_path: ProtocolFeaturesSupported.ExpandQuery.ExpandAll, type: boolean, read_only: true, nullable: true, description: "Whether the service supports expanding all links in one request." }
+      - { name: ExpandLevelsSupported, json_path: ProtocolFeaturesSupported.ExpandQuery.Levels, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Levels expand modifier." }
+      - { name: ExpandLinksSupported, json_path: ProtocolFeaturesSupported.ExpandQuery.Links, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Links expand modifier." }
+      - { name: ExpandMaxLevels, json_path: ProtocolFeaturesSupported.ExpandQuery.MaxLevels, type: integer, read_only: true, nullable: true, description: "Maximum expansion depth the service supports." }
+      - { name: ExpandNoLinksSupported, json_path: ProtocolFeaturesSupported.ExpandQuery.NoLinks, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the NoLinks expand modifier." }
+      - { name: FilterQuerySupported, json_path: ProtocolFeaturesSupported.FilterQuery, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Filter query parameter." }
+      - { name: FilterQueryComparisonOperationsSupported, json_path: ProtocolFeaturesSupported.FilterQueryComparisonOperations, type: boolean, read_only: true, nullable: true, description: "Whether filter expressions support comparison operators." }
+      - { name: FilterQueryCompoundOperationsSupported, json_path: ProtocolFeaturesSupported.FilterQueryCompoundOperations, type: boolean, read_only: true, nullable: true, description: "Whether filter expressions support compound operators." }
+      - { name: IncludeOriginOfConditionQuerySupported, json_path: ProtocolFeaturesSupported.IncludeOriginOfConditionQuery, type: boolean, read_only: true, nullable: true, description: "Whether event queries support IncludeOriginOfCondition." }
+      - { name: MultipleHttpRequestsSupported, json_path: ProtocolFeaturesSupported.MultipleHTTPRequests, type: boolean, read_only: true, nullable: true, description: "Whether the service supports multiple HTTP requests in one operation." }
+      - { name: OnlyMemberQuerySupported, json_path: ProtocolFeaturesSupported.OnlyMemberQuery, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the OnlyMember query parameter." }
+      - { name: SelectQuerySupported, json_path: ProtocolFeaturesSupported.SelectQuery, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Select query parameter." }
+      - { name: TopSkipQuerySupported, json_path: ProtocolFeaturesSupported.TopSkipQuery, type: boolean, read_only: true, nullable: true, description: "Whether the service supports the Top and Skip query parameters." }
     lazy_links:
       - { name: Systems, json_path: Systems.@odata.id, target: ComputerSystem, is_collection: true, description: "Computer systems managed by this service." }
       - { name: Chassis, json_path: Chassis.@odata.id, target: Chassis, is_collection: true, description: "Physical chassis visible to this service." }
@@ -31,6 +52,8 @@ resources:
       - { name: Storage, json_path: Storage.@odata.id, target: Storage, is_collection: true, description: "Storage subsystems exposed directly by this service." }
       - { name: SessionService, json_path: SessionService.@odata.id, target: SessionService, is_collection: false, description: "Service that issues and tracks authenticated sessions." }
       - { name: Tasks, json_path: Tasks.@odata.id, target: TaskService, is_collection: false, description: "Service that tracks asynchronous operations." }
+      - { name: Sessions, json_path: Links.Sessions.@odata.id, target: Session, is_collection: true, description: "Sessions currently active on this service." }
+      - { name: ManagerProvidingService, json_path: Links.ManagerProvidingService.@odata.id, target: Manager, is_collection: false, description: "Manager that provides this Redfish service." }
 
   - name: Session
     odata_type: "#Session.v1_9_0.Session"

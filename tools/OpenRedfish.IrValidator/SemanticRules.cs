@@ -135,6 +135,12 @@ internal static class SemanticRules
                 }
             }
 
+            if (resource.Discovery is not null && !resource.Name.Equals("ServiceRoot", StringComparison.Ordinal))
+            {
+                report.Error(entry.File, $"{location}/discovery", "IR335",
+                    "The discovery block is only valid on ServiceRoot; it declares the top-level service-link map.");
+            }
+
             foreach (var link in resource.LazyLinks)
             {
                 if (!names.Contains(link.Target))
@@ -254,6 +260,14 @@ internal static class SemanticRules
                 .ToHashSet(StringComparer.Ordinal);
 
             CheckSessionParameter(entry.File, location, operation, report);
+
+            if (operation.UriTemplate.Equals("/redfish/v1", StringComparison.Ordinal) &&
+                (operation.HttpMethod != "GET" || operation.IsMutating ||
+                 !string.Equals(operation.OutputResource, "ServiceRoot", StringComparison.Ordinal)))
+            {
+                report.Error(entry.File, location, "IR336",
+                    "An operation on /redfish/v1 must be a non-mutating GET whose output_resource is ServiceRoot.");
+            }
 
             if (operation.HttpMethod == "NONE" && operation.UriTemplate != "NONE")
             {

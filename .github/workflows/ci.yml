@@ -16,7 +16,7 @@ env:
 
 jobs:
   tier1:
-    name: Tier 1 - IR contracts, build, xUnit
+    name: Tier 1 - IR contracts, build, xUnit, coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,23 +25,43 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Tier 1 gate
+      - name: Tier 1 gate (with coverage)
         shell: pwsh
-        run: ./build/Invoke-Tier1.ps1 -Configuration Release
+        run: ./build/Invoke-Tier1.ps1 -Configuration Release -Coverage
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: artifacts/coverage/coverage.cobertura.xml
+          if-no-files-found: warn
 
   tier2:
-    name: Tier 2 - Redfish emulator integration
+    name: Tier 2 - emulator, session facade, integration
     runs-on: ubuntu-latest
     needs: tier1
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start emulator (build + healthcheck)
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Start emulator and facade (build + healthcheck)
         run: docker compose -f tests/emulator/docker-compose.yml up -d --build --wait
 
       - name: Emulator smoke test
         shell: pwsh
         run: ./build/Test-Emulator.ps1 -BaseUri http://127.0.0.1:5000 -TimeoutSeconds 60
+
+      - name: Tier 2 integration tests
+        shell: pwsh
+        run: |
+          $env:OPENREDFISH_EMULATOR_URI = 'http://127.0.0.1:5000'
+          $env:OPENREDFISH_FACADE_URI = 'http://127.0.0.1:5001'
+          dotnet run --project tests/OpenRedfish.Core.IntegrationTests -c Release
+          exit $LASTEXITCODE
 
       - name: Emulator logs
         if: failure()

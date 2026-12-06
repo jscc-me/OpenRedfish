@@ -55,6 +55,7 @@ public sealed partial class IrContractTests
         { "OEM projection", "resources.ir.yaml", "json_path: RedfishVersion", "json_path: Oem.Contoso.Mode", "IR328" },
         { "unapproved verb", "operations.ir.yaml", "Get-RedfishRoot", "Fetch-RedfishRoot", "IR308" },
         { "unknown output resource", "operations.ir.yaml", "output_resource: ServiceRoot", "output_resource: GhostSystem", "IR306" },
+        { "service root operation shape", "operations.ir.yaml", "output_resource: ServiceRoot", "output_resource: Session", "IR336" },
         { "unknown quirk reference", "operations.ir.yaml", "related_quirks: [transient-503-retry]", "related_quirks: [ghost-quirk]", "IR307" },
         { "scenario references unknown operation", "scenarios.ir.yaml", "operation_id: connect-session", "operation_id: ghost-operation", "IR314" },
         { "fixture must exist", "scenarios.ir.yaml", "tests/fixtures/service-root.json", "tests/fixtures/ghost.json", "IR326" },
@@ -84,6 +85,26 @@ public sealed partial class IrContractTests
             .ToArray();
 
         Assert.True(rules.Contains(expectedRule), $"{name}: expected {expectedRule}, got [{string.Join(", ", rules)}]\n{output}");
+    }
+
+    [Fact]
+    public void Discovery_block_is_only_valid_on_ServiceRoot()
+    {
+        using var spec = new TemporarySpecDirectory();
+        spec.Append("resources.ir.yaml", string.Join(
+            "\n",
+            "  - name: GhostThing",
+            "    odata_type: \"#GhostThing.v1_0_0.GhostThing\"",
+            "    description: \"Ghost resource used to test discovery placement.\"",
+            "    preserve_oem: true",
+            "    discovery: { preserve_unmodelled_links: true }",
+            "    fields:",
+            "      - { name: Id, json_path: Id, type: string, read_only: true, required: true, description: \"Identifier of the ghost.\" }"));
+
+        var (exitCode, output) = RunValidator("--json", "--spec-dir", spec.Path);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("IR335", RuleNames(output));
     }
 
     [Fact]
