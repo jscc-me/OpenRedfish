@@ -4,8 +4,9 @@
 - **Current phase:** Phase 2 slice 1 complete (discovery + session bootstrap);
   full Phase 2 (quirk middleware, task monitor, resource operations) remains.
 - **Contract version:** IR `0.3.0`
-- **Publication:** private GitHub repo `jscc-me/OpenRedfish` (`origin/main`);
-  Apache-2.0 `LICENSE` + `NOTICE` trademark disclaimer. Public launch pending.
+- **Publication:** public GitHub repo `jscc-me/OpenRedfish` (`origin/main`),
+  Apache-2.0 `LICENSE` + `NOTICE` trademark disclaimer. Both CI runs to date are
+  green, including the Docker Tier 2 job.
 - **Next action:** Phase 2 slice 2 — `QuirkMiddleware` (phase-scoped triggers,
   backoff, ETag refresh, 401 re-auth), `TaskMonitor` for 202, and the first
   resource read operation (`Get-RedfishSystem`) on top of the discovery client.
@@ -57,6 +58,11 @@ Tier 2 (native emulator + facade)
   emulator smoke          /redfish/v1 + collections 200
   integration             5 passed, 0 failed
   zero-leak               observer session proves target session is gone
+
+GitHub Actions (public repo, clean runners)
+  run 47702715833 (38ca0f8)  Tier 1 success, Tier 2 success
+  run 47703017038 (af95a04)  Tier 1 success, Tier 2 success
+  -> Docker emulator + session facade verified end-to-end on CI
 ```
 
 ## Design decisions in this slice

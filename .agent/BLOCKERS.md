@@ -11,7 +11,7 @@ and the attempted fixes here, quarantine the failing item, and move on or halt.
 - **Opened:** 2026-11-22
 - **Phase:** 0
 - **Severity:** Medium (deferred, not blocking Phase 1)
-- **Status:** Open with an active workaround
+- **Status:** Resolved for CI; the local workstation still has no Docker
 
 ### Symptom
 
@@ -42,6 +42,14 @@ on this machine.
 3. The Compose YAML was parsed and structurally asserted with PyYAML (services,
    healthcheck, port mapping) as a syntax-level check.
 4. CI runs the Docker path on `ubuntu-latest` with `docker compose up --wait`.
+
+### Resolution (2026-12-06)
+
+The GitHub Actions Tier 2 job now runs the canonical path — Docker emulator +
+session facade + integration tests — and passed on two consecutive public runs
+(`47702715833` at `38ca0f8` and `47703017038` at `af95a04`). The compose file,
+image build, healthchecks and facade are therefore verified on a clean runner.
+Only local Docker execution remains unavailable.
 
 ### Unblock
 
